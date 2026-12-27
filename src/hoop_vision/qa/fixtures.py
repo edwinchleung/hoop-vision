@@ -1,4 +1,4 @@
-"""Built-in synthetic runs for the QA CLI."""
+"""Built-in synthetic runs for QA tests and the CLI."""
 
 from __future__ import annotations
 

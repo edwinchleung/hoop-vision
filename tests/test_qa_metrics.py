@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hoop_vision.qa.evaluate import QaReport, evaluate_run
+from hoop_vision.qa.evaluate import QaReport, evaluate_synthetic_run
 from hoop_vision.qa.fixtures import FRAME_HEIGHT, FRAME_WIDTH, SyntheticRun, bad_run, good_run
 from hoop_vision.qa.metrics import (
     body_in_frame_ratio,
@@ -24,46 +24,10 @@ from hoop_vision.qa.metrics import (
 )
 from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-
-def _load_fixture(name: str) -> SyntheticRun:
-    """Load a labeled synthetic run from tests/fixtures."""
-    payload = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
-    overlay_count = int(payload["overlay_frame_count"])
-    height = int(payload["frame_height"])
-    width = int(payload["frame_width"])
-    overlays = np.zeros((overlay_count, height, width, 3), dtype=np.uint8)
-    overlays[:] = (24, 24, 32)
-    return SyntheticRun(
-        run_id=str(payload["run_id"]),
-        pred_boxes=np.asarray(payload["pred_boxes"], dtype=np.float64),
-        label_boxes=np.asarray(payload["label_boxes"], dtype=np.float64),
-        track_ids=np.asarray(payload["track_ids"], dtype=np.int32),
-        crop_boxes=np.asarray(payload["crop_boxes"], dtype=np.float64),
-        keypoints=np.asarray(payload["keypoints"], dtype=np.float64),
-        scores=np.asarray(payload["scores"], dtype=np.float64),
-        overlay_frames=overlays,
-        frame_width=width,
-        frame_height=height,
-    )
-
 
 def _evaluate(run: SyntheticRun, output_root: Path) -> QaReport:
     """Evaluate a synthetic run and write artifacts under output_root."""
-    return evaluate_run(
-        run_id=run.run_id,
-        pred_boxes=run.pred_boxes,
-        label_boxes=run.label_boxes,
-        track_ids=run.track_ids,
-        crop_boxes=run.crop_boxes,
-        keypoints=run.keypoints,
-        scores=run.scores,
-        overlay_frames=run.overlay_frames,
-        frame_width=run.frame_width,
-        frame_height=run.frame_height,
-        output_root=output_root,
-    )
+    return evaluate_synthetic_run(run, output_root=output_root)
 
 
 def test_lock_iou_is_one_for_identical_boxes() -> None:
@@ -124,7 +88,7 @@ def test_overlay_frame_count_matches_stack_length() -> None:
 
 def test_good_fixture_passes(tmp_path: Path) -> None:
     """A stable synthetic lock and pose run passes every threshold."""
-    report = _evaluate(_load_fixture("good_run"), tmp_path)
+    report = _evaluate(good_run(), tmp_path)
     assert report.passed is True
     assert report.failures == []
     assert report.metrics["lock_iou"] >= DEFAULT_THRESHOLDS.min_lock_iou
@@ -134,7 +98,7 @@ def test_good_fixture_passes(tmp_path: Path) -> None:
 
 def test_bad_fixture_fails(tmp_path: Path) -> None:
     """A teleporting box, ID switch, or huge joint jump fails QA."""
-    report = _evaluate(_load_fixture("bad_run"), tmp_path)
+    report = _evaluate(bad_run(), tmp_path)
     assert report.passed is False
     assert report.failures
     assert "id_switch_count" in report.failures or "max_joint_jump" in report.failures
@@ -142,7 +106,7 @@ def test_bad_fixture_fails(tmp_path: Path) -> None:
 
 def test_report_json_contains_passed_and_failures(tmp_path: Path) -> None:
     """Each run writes report.json with passed, metrics, thresholds, and failures."""
-    run = _load_fixture("bad_run")
+    run = bad_run()
     report = _evaluate(run, tmp_path)
     report_path = tmp_path / run.run_id / "report.json"
     sheet_path = tmp_path / run.run_id / "contact_sheet.png"
@@ -183,15 +147,14 @@ def test_run_qa_script_prints_pass_for_default_good_fixture() -> None:
     assert result.stdout.strip() == "PASS"
 
 
-def test_builtin_runs_match_json_fixtures() -> None:
-    """CLI built-in runs stay aligned with the committed JSON fixtures."""
-    loaded_good = _load_fixture("good_run")
-    loaded_bad = _load_fixture("bad_run")
-    built_good = good_run()
-    built_bad = bad_run()
-    np.testing.assert_allclose(built_good.pred_boxes, loaded_good.pred_boxes)
-    np.testing.assert_allclose(built_bad.pred_boxes, loaded_bad.pred_boxes)
-    np.testing.assert_array_equal(built_good.track_ids, loaded_good.track_ids)
-    np.testing.assert_array_equal(built_bad.track_ids, loaded_bad.track_ids)
-    np.testing.assert_allclose(built_good.keypoints, loaded_good.keypoints)
-    np.testing.assert_allclose(built_bad.keypoints, loaded_bad.keypoints)
+def test_run_qa_script_prints_fail_for_bad_fixture() -> None:
+    """The QA CLI prints FAIL when the built-in bad fixture misses thresholds."""
+    result = subprocess.run(
+        [sys.executable, "scripts/run_qa.py", "--fixture", "bad"],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    assert result.returncode == 1
+    assert result.stdout.strip() == "FAIL"
