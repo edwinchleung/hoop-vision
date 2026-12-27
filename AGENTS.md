@@ -34,9 +34,10 @@ Pipeline logic lives in `src/hoop_vision/`. Do not put CV or matching logic in `
 uv sync
 uv run pytest
 uv run ruff check
+uv run python scripts/run_qa.py
 ```
 
-Upcoming (not wired yet): `scripts/run_qa.py`, Docker compose test/app, Playwright UI checks.
+Upcoming (not wired yet): Docker compose test/app, Playwright UI checks.
 
 CI target (CPU-only): `uv sync`, Ruff, pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
 
