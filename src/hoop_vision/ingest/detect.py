@@ -6,6 +6,10 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
+from hoop_vision.ingest.phone import PersonBox
+
 PLAYERS_WEIGHTS_NAME = "basketball-players.pt"
 BALL_WEIGHTS_NAME = "basketball-ball.pt"
 DEFAULT_MODEL_ROOT = Path("data/models")
@@ -65,6 +69,25 @@ def load_basketball_detector(model_root: str | Path | None = None) -> Basketball
     )
 
 
+def detect_frame(
+    detector: BasketballDetector,
+    frame_bgr: np.ndarray,
+) -> tuple[list[PersonBox], BallBox | None]:
+    """Detect people and the ball on one BGR frame using already loaded local models."""
+    people = [
+        PersonBox(
+            x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score
+        )
+        for row, score in _predict_boxes(detector.player_model, frame_bgr)
+    ]
+    balls = [
+        BallBox(x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score)
+        for row, score in _predict_boxes(detector.ball_model, frame_bgr)
+    ]
+    ball = max(balls, key=lambda item: item.score or 0.0) if balls else None
+    return people, ball
+
+
 def _require_weights(path: Path) -> None:
     if not path.is_file():
         raise FileNotFoundError(f"missing basketball detector weights: {path}")
@@ -74,3 +97,32 @@ def _load_yolo(weights: Path) -> object:
     from ultralytics import YOLO
 
     return YOLO(str(weights.resolve()))
+
+
+def _predict_boxes(model: object, frame_bgr: np.ndarray) -> list[tuple[np.ndarray, float]]:
+    results = model(frame_bgr, verbose=False)
+    if not results:
+        return []
+    boxes = getattr(results[0], "boxes", None)
+    if boxes is None:
+        return []
+    xyxy = _as_numpy(getattr(boxes, "xyxy", None))
+    conf = _as_numpy(getattr(boxes, "conf", None))
+    if xyxy.size == 0:
+        return []
+    rows = np.asarray(xyxy, dtype=np.float64).reshape(-1, 4)
+    scores = np.asarray(conf, dtype=np.float64).reshape(-1)
+    return [(rows[index], float(scores[index])) for index in range(rows.shape[0])]
+
+
+def _as_numpy(value: object) -> np.ndarray:
+    if value is None:
+        return np.zeros((0,), dtype=np.float64)
+    array = value
+    if hasattr(array, "detach"):
+        array = array.detach()
+    if hasattr(array, "cpu"):
+        array = array.cpu()
+    if hasattr(array, "numpy"):
+        array = array.numpy()
+    return np.asarray(array, dtype=np.float64)

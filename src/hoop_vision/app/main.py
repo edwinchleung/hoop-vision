@@ -7,6 +7,7 @@ import numpy as np
 import streamlit as st
 
 from hoop_vision.app.pipeline import (
+    fixture_match_pose_arrays,
     fixture_mode,
     fixture_pose_arrays,
     process_upload,
@@ -43,12 +44,13 @@ def render_app() -> None:
         )
         return
     if fixture_mode():
-        pose = fixture_pose_arrays()
+        user_pose = fixture_pose_arrays()
+        match_pose = fixture_match_pose_arrays()
         user_frames, match_frames = dual_playback_frames(
-            pose["keypoints_2d"],
-            pose["scores"],
-            pose["keypoints_2d"],
-            pose["scores"],
+            user_pose["keypoints_2d"],
+            user_pose["scores"],
+            match_pose["keypoints_2d"],
+            match_pose["scores"],
         )
         _render_result(
             fixture_match_result(),

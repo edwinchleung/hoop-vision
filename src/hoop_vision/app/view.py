@@ -108,8 +108,29 @@ def overlay_frames(keypoints_2d: np.ndarray, scores: np.ndarray) -> np.ndarray:
         raise ValueError("keypoints_2d must have shape [T, J, 2]")
     if score_arr.shape != joints.shape[:2]:
         raise ValueError("scores must have shape [T, J]")
-    frames = np.zeros((joints.shape[0], PLAYBACK_SIZE, PLAYBACK_SIZE, 3), dtype=np.uint8)
+    fitted = _fit_keypoints_to_canvas(joints)
+    frames = np.zeros((fitted.shape[0], PLAYBACK_SIZE, PLAYBACK_SIZE, 3), dtype=np.uint8)
     frames[:] = BLANK_COLOR
-    for index in range(joints.shape[0]):
-        frames[index] = draw_pose_overlay(frames[index], joints[index], score_arr[index])
+    for index in range(fitted.shape[0]):
+        frames[index] = draw_pose_overlay(frames[index], fitted[index], score_arr[index])
     return frames
+
+
+def _fit_keypoints_to_canvas(keypoints_2d: np.ndarray) -> np.ndarray:
+    """Scale joints into the playback canvas when they fall outside it."""
+    joints = np.asarray(keypoints_2d, dtype=np.float64)
+    if joints.size == 0:
+        return joints
+    max_x = float(np.nanmax(joints[:, :, 0]))
+    max_y = float(np.nanmax(joints[:, :, 1]))
+    min_x = float(np.nanmin(joints[:, :, 0]))
+    min_y = float(np.nanmin(joints[:, :, 1]))
+    if min_x >= 0.0 and min_y >= 0.0 and max_x < PLAYBACK_SIZE and max_y < PLAYBACK_SIZE:
+        return joints
+    margin = 8.0
+    span = max(max_x - min_x, max_y - min_y, 1.0)
+    scale = (PLAYBACK_SIZE - 2.0 * margin) / span
+    fitted = joints.copy()
+    fitted[:, :, 0] = (joints[:, :, 0] - min_x) * scale + margin
+    fitted[:, :, 1] = (joints[:, :, 1] - min_y) * scale + margin
+    return fitted
