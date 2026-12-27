@@ -28,9 +28,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     """Crop locked shooter boxes and print the crop.json path."""
     args = parse_args()
-    shooter_boxes = person_boxes_from_xyxy(
-        json.loads(args.boxes_json.read_text(encoding="utf-8"))
-    )
+    shooter_boxes = person_boxes_from_xyxy(json.loads(args.boxes_json.read_text(encoding="utf-8")))
     crop_boxes = crop_shooter_boxes(
         shooter_boxes,
         frame_width=args.frame_width,
