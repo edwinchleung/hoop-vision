@@ -34,15 +34,16 @@ def test_collect_stamp_has_required_fields_and_versions() -> None:
 
 
 def test_git_state_sha_and_dirty_flag(repo_root: Path) -> None:
-    """Git state exposes a non-empty sha and boolean dirty flag."""
-    state = git_state(repo_root)
-    assert isinstance(state.dirty, bool)
-    assert state.sha
+    """Untracked probe leaves dirty True (or flips it to True)."""
+    before = git_state(repo_root)
+    assert isinstance(before.dirty, bool)
+    assert before.sha
     marker = repo_root / ".versioning_dirty_probe"
     try:
         marker.write_text("probe", encoding="utf-8")
-        dirty_state = git_state(repo_root)
-        assert dirty_state.dirty is True
+        after = git_state(repo_root)
+        assert after.dirty is True
+        assert not before.dirty or after.dirty
     finally:
         marker.unlink(missing_ok=True)
 
@@ -61,6 +62,21 @@ def test_file_sha256_missing_raises() -> None:
     """Missing files raise FileNotFoundError."""
     with pytest.raises(FileNotFoundError):
         file_sha256(Path("/nonexistent/hoop-vision-missing.bin"))
+
+
+def test_file_sha256_zero_byte_raises(tmp_path: Path) -> None:
+    """Zero-byte files raise FileNotFoundError."""
+    path = tmp_path / "empty.bin"
+    path.write_bytes(b"")
+    with pytest.raises(FileNotFoundError):
+        file_sha256(path)
+
+
+def test_git_state_non_git_directory(tmp_path: Path) -> None:
+    """Outside a git repo, sha is unknown and dirty is True."""
+    state = git_state(tmp_path)
+    assert state.sha == "unknown"
+    assert state.dirty is True
 
 
 def test_new_run_id_unique() -> None:
