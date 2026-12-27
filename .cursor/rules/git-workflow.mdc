@@ -1,0 +1,40 @@
+---
+description: Branches, commits, and files that must never land in git
+alwaysApply: true
+---
+
+# Git workflow
+
+- Default integration branch: `main`. No force-push to `main`.
+- Feature work on short-lived branches: `feat/`, `fix/`, or `chore/` (e.g. `feat/rebuild`).
+- **Conventional Commits**: `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:` with imperative subject.
+- One logical change per commit. Do not commit WIP that fails tests unless explicitly asked.
+
+## Never commit
+
+| Category | Examples |
+|----------|----------|
+| Media | `*.mp4`, `*.mov`, … |
+| Weights | `*.pt`, `*.pth`, `*.onnx`, `*.task` |
+| Arrays | `*.npz`, `*.npy` (processed pose dumps) |
+| Secrets | `.env`, credentials |
+| Local catalog | `data/catalog/*.sqlite` with real rows |
+
+`.gitkeep` placeholders in empty `data/` dirs are fine. Generated QA under `artifacts/` stays gitignored.
+
+## CI expectation
+
+PRs should pass CPU CI: `uv sync`, Ruff, pytest. GPU eval is local and writes QA reports — not a merge blocker.
+
+## Example
+
+```bash
+# Bad
+git add data/catalog/shots.sqlite curry_highlight.mp4
+git commit -m "stuff"
+
+# Good
+git checkout -b feat/shooter-lock
+git add src/hoop_vision/ingest/ tests/
+git commit -m "feat: add broadcast shooter lock heuristic"
+```

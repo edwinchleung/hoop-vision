@@ -1,0 +1,45 @@
+---
+description: Package structure, typing, and slop rejection for HoopVision Python code
+alwaysApply: true
+---
+
+# Code quality
+
+- Pipeline logic in `src/hoop_vision/`. `scripts/` only parse CLI args and call package functions.
+- Public functions: type hints plus a one-line docstring when behavior is not obvious.
+- Prefer small readable functions over clever micro-optimizations.
+- Do not refactor unrelated files. Do not add dependencies or abstractions the current task does not need.
+
+## Forbidden
+
+- Dead code, commented-out blocks, placeholder TODOs
+- Duplicate helpers across modules
+- `print` / debug logging left in committed code
+- Bare `except:` or silent `except Exception:`
+- Unused imports, unused abstractions, drive-by refactors
+- Giant scripts or god modules
+- `Any` / untyped `dict` soup where a small dataclass or TypedDict fits
+
+## Example
+
+```python
+# Bad — logic in script, bare except, debug print
+def main():
+    try:
+        print("start")
+        boxes = track_shooter(video)
+    except:
+        pass
+
+# Good — thin CLI, typed package call, explicit error
+def main() -> None:
+    video_path = parse_args().video
+    run_shooter_lock(video_path)
+
+
+def run_shooter_lock(video_path: Path) -> ShooterTrack:
+    """Return per-frame shooter boxes with padding."""
+    ...
+```
+
+A task fails review if tests pass but the diff is sloppy, duplicated, or hard to explain line by line.

@@ -1,0 +1,46 @@
+---
+description: Versioned shot records, pose layout, and no in-place overwrites
+alwaysApply: true
+---
+
+# Data schema
+
+Every processed shot is a versioned record under `data/processed/{shot_id}/` with:
+
+- `meta.json` — versions, models, source, fps, quality flags
+- `pose.npz` — fixed arrays (see below)
+- `shot.json` — phases, Base/Upper features, match results
+
+Catalog: `data/catalog/shots.sqlite` indexes by `shot_id` and metadata.
+
+## Pose layout (`pose.npz`)
+
+Fixed keys and shapes; joint order documented in schema code later:
+
+| Array | Shape |
+|-------|-------|
+| `keypoints_3d` | `[T, J, 3]` raw and smoothed |
+| `keypoints_2d` | `[T, J, 2]` raw and smoothed |
+| `scores` | `[T, J]` |
+| timestamps | per-frame seconds |
+
+Store fps and timestamps; do not assume 30 FPS.
+
+## Versioning and reprocess
+
+- Change on-disk fields only with a **schema version bump** and a migration or explicit loader skip path.
+- Reprocessing the same `shot_id` **creates a new run** (`run_id`). Keep the previous result; never overwrite in place.
+- Loaders refuse unknown future `schema_version` values.
+
+## Example
+
+```python
+# Bad — overwrites last run, ad-hoc dict dump
+shutil.rmtree(record_dir)
+np.savez(out, kp=joints)
+
+# Good — new run directory, version stamped meta, canonical keys
+run_dir = record_dir / run_id
+write_meta(run_dir / "meta.json", schema_version=SCHEMA_VERSION, ...)
+save_pose_npz(run_dir / "pose.npz", keypoints_3d=..., scores=...)
+```

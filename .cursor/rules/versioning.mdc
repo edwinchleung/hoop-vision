@@ -1,0 +1,47 @@
+---
+description: SemVer, record stamps, and comparable processing runs
+alwaysApply: true
+---
+
+# Versioning
+
+## Package SemVer
+
+- `pyproject.toml` / `hoop_vision.__version__` follow SemVer (`MAJOR.MINOR.PATCH`).
+- User-visible behavior changes bump MINOR or MAJOR; fixes bump PATCH.
+
+## Per-shot stamps (`meta.json`)
+
+Every shot record includes:
+
+| Field | Meaning |
+|-------|---------|
+| `schema_version` | On-disk JSON/NPZ layout version |
+| `pipeline_version` | End-to-end pipeline code version |
+| `git_sha` | Git commit that produced the run |
+| Model IDs / hashes | Detector, tracker, pose model artifacts |
+| `run_id` | Unique id for this processing attempt |
+| Quality flags | Missing joints, low confidence, crop issues, … |
+
+Reprocessing the same `shot_id` gets a **new** `run_id` so runs can be compared side by side.
+
+## Matching note
+
+Base and Upper Release matching uses **shooting motion**, not static body ratios.
+
+## Example
+
+```python
+# Bad — no stamps, cannot compare two runs
+meta = {"player": "curry"}
+
+# Good — full provenance on every write
+meta = {
+    "schema_version": "1.0.0",
+    "pipeline_version": "0.2.0",
+    "git_sha": current_git_sha(),
+    "run_id": str(uuid4()),
+    "models": {"pose": {"id": "rtmw3d-x", "hash": "abc123..."}},
+    "quality_flags": [],
+}
+```
