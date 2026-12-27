@@ -97,7 +97,7 @@ class ShotMeta:
 
 @dataclass(frozen=True, slots=True)
 class ShotFeatures:
-    """Stub shot.json payload: phases, Base/Upper features, and match."""
+    """shot.json payload: phases, Base/Upper features, and match."""
 
     phases: dict[str, object]
     base_features: dict[str, object]

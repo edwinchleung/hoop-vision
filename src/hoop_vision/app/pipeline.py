@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 from collections.abc import Callable
@@ -10,7 +11,12 @@ from pathlib import Path
 
 import numpy as np
 
-from hoop_vision.app.view import dual_playback_frames, fixture_match_result
+from hoop_vision.app.view import (
+    dual_playback_frames,
+    fixture_match_result,
+    overlay_frames,
+    placeholder_match_frames,
+)
 from hoop_vision.data.records import save_shot
 from hoop_vision.data.schema import (
     DEFAULT_CATALOG_PATH,
@@ -64,6 +70,7 @@ class UploadResult:
     match_frames: np.ndarray
     quality_flags: tuple[str, ...]
     labels: dict[str, str]
+    match_pose_placeholder: bool = False
 
 
 def fixture_mode() -> bool:
@@ -89,11 +96,14 @@ def process_upload(
     catalog_path: Path | None = None,
     shot_id: str | None = None,
     source_type: str = "phone",
+    shooting_side: str = "right",
+    click_xy: tuple[float, float] | None = None,
 ) -> UploadResult:
     """Catalog one upload and return the match plus dual playback frames."""
     if not video_bytes:
         raise ValueError("upload is empty")
     resolved_shot_id = shot_id if shot_id is not None else _shot_id_from_filename(filename)
+    match_pose_placeholder = False
     if fixture_mode():
         pose = fixture_pose_arrays()
         match_pose = fixture_match_pose_arrays()
@@ -109,9 +119,11 @@ def process_upload(
             video_bytes,
             filename,
             source_type,
+            click_xy=click_xy,
         )
         match = None
         match_pose = None
+        match_pose_placeholder = True
         model_ids, model_hashes = _live_model_stamps()
     record = save_shot(
         resolved_shot_id,
@@ -131,7 +143,7 @@ def process_upload(
         catalog_path=DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path,
     )
     if match is None:
-        features = analyze_shot(record)
+        features = analyze_shot(record, shooting_side=shooting_side)
         library = load_library(_library_root())
         match = match_shot(features.base_features, features.upper_features, library)
         write_shot_features(
@@ -148,14 +160,19 @@ def process_upload(
                 },
             ),
         )
-        match_pose = _resample_pose(fixture_match_pose_arrays(), int(pose["keypoints_2d"].shape[0]))
     joints = pose.get("keypoints_2d_smooth", pose["keypoints_2d"])
-    user_frames, match_frames = dual_playback_frames(
-        joints,
-        pose["scores"],
-        match_pose["keypoints_2d"],
-        match_pose["scores"],
-    )
+    if match_pose is None:
+        user_frames = overlay_frames(joints, pose["scores"])
+        match_frames = placeholder_match_frames(int(user_frames.shape[0]))
+    else:
+        user_frames, match_frames = dual_playback_frames(
+            joints,
+            pose["scores"],
+            match_pose["keypoints_2d"],
+            match_pose["scores"],
+            shooting_side=shooting_side,
+            dtw_path=match.upper_dtw_path,
+        )
     return UploadResult(
         record=record,
         match=match,
@@ -163,6 +180,7 @@ def process_upload(
         match_frames=match_frames,
         quality_flags=tuple(quality_flags),
         labels=dict(labels),
+        match_pose_placeholder=match_pose_placeholder,
     )
 
 
@@ -197,18 +215,31 @@ def _require_live_artifacts() -> None:
 
 
 def _live_model_stamps() -> tuple[dict[str, str], dict[str, str]]:
-    player_weights = resolve_model_root() / PLAYERS_WEIGHTS_NAME
+    model_root = resolve_model_root()
     pose_weights = pose_weights_path()
     return (
         {"detector": LIVE_DETECTOR_ID, "pose": POSE_MODEL_ID},
-        {"detector": file_sha256(player_weights), "pose": file_sha256(pose_weights)},
+        {
+            "detector": _detector_weights_hash(model_root),
+            "pose": file_sha256(pose_weights),
+        },
     )
+
+
+def _detector_weights_hash(model_root: Path) -> str:
+    """Return a SHA-256 stamp covering player and ball detector weights."""
+    digest = hashlib.sha256()
+    digest.update(file_sha256(model_root / PLAYERS_WEIGHTS_NAME).encode("ascii"))
+    digest.update(file_sha256(model_root / BALL_WEIGHTS_NAME).encode("ascii"))
+    return digest.hexdigest()
 
 
 def _extract_upload_pose(
     video_bytes: bytes,
     filename: str,
     source_type: str,
+    *,
+    click_xy: tuple[float, float] | None = None,
 ) -> tuple[dict[str, np.ndarray], float, tuple[str, ...], dict[str, str]]:
     suffix = Path(filename).suffix or ".mp4"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
@@ -220,7 +251,7 @@ def _extract_upload_pose(
         temp_path.unlink(missing_ok=True)
 
     height, width = frames[0].shape[:2]
-    crop_boxes = _lock_and_crop(frames, source_type, width, height)
+    crop_boxes = _lock_and_crop(frames, source_type, width, height, click_xy=click_xy)
     model = load_rtmw3d()
 
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -249,6 +280,8 @@ def _lock_and_crop(
     source_type: str,
     frame_width: int,
     frame_height: int,
+    *,
+    click_xy: tuple[float, float] | None = None,
 ) -> list[PersonBox]:
     detector = load_basketball_detector()
     detections = []
@@ -258,9 +291,9 @@ def _lock_and_crop(
         detections.append(people)
         balls.append(ball)
     if source_type == "broadcast":
-        locked = lock_broadcast_shooter(detections, balls).boxes
+        locked = lock_broadcast_shooter(detections, balls, click_xy=click_xy).boxes
     else:
-        locked = lock_phone_shooter(detections).boxes
+        locked = lock_phone_shooter(detections, click_xy=click_xy).boxes
     return crop_shooter_boxes(locked, frame_width, frame_height)
 
 
@@ -309,14 +342,6 @@ def _pose_arrays(pose_fn: Callable[[int], np.ndarray]) -> dict[str, np.ndarray]:
         "scores": scores,
         "timestamps": timestamps,
     }
-
-
-def _resample_pose(pose: dict[str, np.ndarray], frame_count: int) -> dict[str, np.ndarray]:
-    source_count = int(pose["keypoints_2d"].shape[0])
-    if source_count == frame_count:
-        return pose
-    indexes = np.linspace(0, source_count - 1, frame_count).round().astype(int)
-    return {key: np.asarray(value)[indexes] for key, value in pose.items()}
 
 
 def _standing_pose(frame: int) -> np.ndarray:

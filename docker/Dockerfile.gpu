@@ -1,4 +1,4 @@
-FROM nvidia/cuda:12.8.1-runtime-ubuntu24.04
+FROM nvidia/cuda:12.9.2-cudnn-runtime-ubuntu24.04
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /usr/local/bin/
 
@@ -16,13 +16,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl libxcb1 libgl1 libglib2.0-0 \
+    && apt-get install -y --no-install-recommends ca-certificates curl libxcb1 libgl1 libglib2.0-0 zlib1g \
     && rm -rf /var/lib/apt/lists/* \
     && uv python install 3.13
 
 COPY . .
 
-RUN uv sync --frozen --no-dev --python 3.13
+RUN uv sync --frozen --no-dev --python 3.13 \
+    && uv pip uninstall onnxruntime \
+    && uv pip install --extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/ "onnxruntime-gpu==1.29.0"
 
 EXPOSE 8501
 

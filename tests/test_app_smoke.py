@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ from hoop_vision.app.pipeline import (
     process_upload,
 )
 from hoop_vision.app.view import (
+    aligned_match_indexes,
     coaching_notes,
     composite_card,
     dual_playback_frames,
@@ -24,6 +26,8 @@ from hoop_vision.data import list_shots, load_shot
 from hoop_vision.ingest.detect import BasketballDetector, detect_frame
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.match.match import CoachingDeltas, MatchResult
+from hoop_vision.shot.features import analyze_shot
+from hoop_vision.versioning import file_sha256
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "hoop_vision" / "app" / "main.py"
 
@@ -120,6 +124,20 @@ def test_dual_playback_frames_are_synced_overlay_sequences() -> None:
     assert not np.array_equal(user_frames, match_frames)
 
 
+def test_dual_playback_aligns_dip_set_and_release() -> None:
+    """Match frames line up with user dip, set, and release instead of raw index."""
+    user = _phased_jumpshot()
+    match = _phased_jumpshot(frame_count=30, dip=8, set_frame=16, release=22)
+    indexes = aligned_match_indexes(user, match)
+    assert indexes[4] == 8
+    assert indexes[10] == 16
+    assert indexes[14] == 22
+    scores = np.full(user.shape[:2], 0.95, dtype=np.float32)
+    match_scores = np.full(match.shape[:2], 0.95, dtype=np.float32)
+    user_frames, match_frames = dual_playback_frames(user, scores, match, match_scores)
+    assert user_frames.shape[0] == match_frames.shape[0] == user.shape[0]
+
+
 def test_process_upload_writes_catalog_record(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -174,6 +192,7 @@ def test_process_upload_returns_fixture_match_and_playback(
     assert result.match.upper_player_id == "booker"
     assert result.user_frames.shape[0] == result.match_frames.shape[0]
     assert result.user_frames.shape[0] > 0
+    assert not result.match_pose_placeholder
     assert not np.array_equal(result.user_frames, result.match_frames)
 
 
@@ -193,6 +212,7 @@ def test_fixture_app_shows_required_ui_regions(monkeypatch: pytest.MonkeyPatch) 
             *(item.value for item in app.caption),
             *(item.value for item in app.warning),
             *(item.value for item in app.info),
+            *(item.label for item in app.radio),
         ]
     ).lower()
     assert "hoopvision" in texts or "jumpshot creator" in texts
@@ -203,6 +223,8 @@ def test_fixture_app_shows_required_ui_regions(monkeypatch: pytest.MonkeyPatch) 
     assert "upper" in texts
     assert "coaching" in texts
     assert "unscorable" in texts
+    assert "source type" in texts
+    assert "shooting side" in texts
     assert app.get("slider") or "playback" in texts
 
 
@@ -307,8 +329,14 @@ def test_live_upload_locks_crops_and_stamps_models(
     assert "cropped_body" not in result.quality_flags
     assert result.record.meta.model_ids.detector
     assert result.record.meta.model_ids.pose
-    assert result.record.meta.model_hashes.detector
+    expected_detector = hashlib.sha256()
+    expected_detector.update(file_sha256(model_root / "basketball-players.pt").encode("ascii"))
+    expected_detector.update(file_sha256(model_root / "basketball-ball.pt").encode("ascii"))
+    assert result.record.meta.model_hashes.detector == expected_detector.hexdigest()
     assert result.record.meta.model_hashes.pose
+    assert result.match_pose_placeholder
+    assert result.match.base_player_id
+    assert result.match.upper_player_id
     assert not np.array_equal(result.user_frames, result.match_frames)
 
 
@@ -375,6 +403,125 @@ def _write_match_library(library_root: Path, source_root: Path) -> None:
         catalog_path=source_root / "catalog" / "shots.sqlite",
     )
     build_library_from_records(library_root, [loaded])
+
+
+def test_live_upload_passes_shooting_side_and_click(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live uploads honor shooting side and a shooter click when lock needs it."""
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    (model_root / "basketball-players.pt").write_bytes(b"player-weights")
+    (model_root / "basketball-ball.pt").write_bytes(b"ball-weights")
+    (model_root / "rtmw3d-x.onnx").write_bytes(b"pose-weights")
+    monkeypatch.setenv("HOOP_MODEL_ROOT", str(model_root))
+    monkeypatch.setenv("HOOP_DATA_ROOT", str(tmp_path))
+    _write_match_library(tmp_path / "library", tmp_path / "library-src")
+
+    video_bytes = _clip_bytes(tmp_path / "clip.mp4")
+    seen: dict[str, object] = {}
+    pose_frames = {"index": 0}
+    library_pose = _library_jumpshot()
+
+    def fake_detect(_detector: object, _frame: np.ndarray) -> tuple[list[PersonBox], None]:
+        return [PersonBox(x1=100.0, y1=50.0, x2=180.0, y2=190.0, score=0.95)], None
+
+    def fake_estimate(
+        _model: object, crop_bgr: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        height, width = crop_bgr.shape[:2]
+        source = library_pose[pose_frames["index"]]
+        pose_frames["index"] += 1
+        joints = source.copy()
+        joints[:, 0] *= float(width) / 120.0
+        joints[:, 1] *= float(height) / 200.0
+        scores = np.full((17,), 0.95, dtype=np.float32)
+        joints_3d = np.zeros((17, 3), dtype=np.float32)
+        joints_3d[:, :2] = joints
+        return joints_3d, joints, scores
+
+    def wrapped_analyze(record: object, shooting_side: str = "right") -> object:
+        seen["shooting_side"] = shooting_side
+        return analyze_shot(record, shooting_side="right")
+
+    monkeypatch.setattr(
+        "hoop_vision.app.pipeline.load_basketball_detector", lambda *_a, **_k: object()
+    )
+    monkeypatch.setattr("hoop_vision.app.pipeline.detect_frame", fake_detect)
+    monkeypatch.setattr("hoop_vision.app.pipeline.load_rtmw3d", lambda *_a, **_k: object())
+    monkeypatch.setattr("hoop_vision.app.pipeline.estimate_crop_pose", fake_estimate)
+    monkeypatch.setattr("hoop_vision.app.pipeline.analyze_shot", wrapped_analyze)
+
+    with pytest.raises(ValueError, match="click"):
+        process_upload(
+            video_bytes,
+            "clip.mp4",
+            processed_root=tmp_path / "processed",
+            catalog_path=tmp_path / "catalog" / "shots.sqlite",
+            shot_id="broadcast-miss",
+            source_type="broadcast",
+        )
+
+    pose_frames["index"] = 0
+    result = process_upload(
+        video_bytes,
+        "clip.mp4",
+        processed_root=tmp_path / "processed",
+        catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        shot_id="broadcast-click",
+        source_type="broadcast",
+        shooting_side="left",
+        click_xy=(140.0, 120.0),
+    )
+    assert seen["shooting_side"] == "left"
+    assert result.record.meta.source_type == "broadcast"
+    assert result.match_pose_placeholder
+
+
+def _phased_jumpshot(
+    frame_count: int = 20,
+    dip: int = 4,
+    set_frame: int = 10,
+    release: int = 14,
+) -> np.ndarray:
+    joints = np.zeros((frame_count, 17, 2), dtype=np.float64)
+    for frame in range(frame_count):
+        flex = frame / dip if frame <= dip else max(0.0, 1.0 - (frame - dip) / 6.0)
+        if frame == dip:
+            flex = 1.0
+        if frame <= dip:
+            wrist_y = 95.0 - 2.0 * frame * (4.0 / max(dip, 1))
+        elif frame <= set_frame:
+            wrist_y = 85.0 - 50.0 * (frame - dip) / (set_frame - dip)
+        elif frame <= set_frame + 2:
+            wrist_y = 40.0
+        elif frame <= release:
+            wrist_y = 40.0 - 22.0 * (frame - (set_frame + 2)) / max(release - (set_frame + 2), 1)
+        else:
+            wrist_y = 18.0 + 6.0 * (frame - release)
+        if frame == set_frame:
+            wrist_y = 35.0
+        if frame == set_frame + 1:
+            wrist_y = 40.0
+        if frame == release:
+            wrist_y = 18.0
+        joints[frame, 0] = (60.0, 20.0)
+        joints[frame, 5] = (40.0, 50.0)
+        joints[frame, 6] = (80.0, 50.0)
+        joints[frame, 7] = (35.0, 80.0)
+        joints[frame, 8] = (85.0, 80.0)
+        joints[frame, 9] = (35.0, 100.0)
+        joints[frame, 10] = (90.0, wrist_y)
+        joints[frame, 8, 1] = 0.5 * (50.0 + wrist_y)
+        joints[frame, 11] = (48.0, 100.0 + 12.0 * flex)
+        joints[frame, 12] = (72.0, 100.0 + 12.0 * flex)
+        joints[frame, 13] = (48.0 - 22.0 * flex, 140.0)
+        joints[frame, 14] = (72.0 + 22.0 * flex, 140.0)
+        joints[frame, 15] = (40.0, 180.0)
+        joints[frame, 16] = (80.0, 180.0)
+    return joints
 
 
 def _library_jumpshot(frame_count: int = 20) -> np.ndarray:

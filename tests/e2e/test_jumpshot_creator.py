@@ -25,7 +25,9 @@ def _mean_abs_diff(actual_path: Path, golden_path: Path) -> float:
     if actual is None or golden is None:
         raise AssertionError("could not read screenshot or golden PNG")
     if actual.shape != golden.shape:
-        golden = cv2.resize(golden, (actual.shape[1], actual.shape[0]))
+        raise AssertionError(
+            f"screenshot shape {actual.shape} does not match golden shape {golden.shape}"
+        )
     delta = np.abs(actual.astype(np.float32) - golden.astype(np.float32))
     return float(np.mean(delta))
 
@@ -37,6 +39,8 @@ def test_fixture_page_shows_required_regions(page: Page, streamlit_url: str) -> 
     expect(page.get_by_text("HoopVision").first).to_be_visible()
     expect(page.get_by_text("Jumpshot Creator").first).to_be_visible()
     expect(page.get_by_text("Upload a jumpshot clip")).to_be_visible()
+    expect(page.get_by_text("Source type")).to_be_visible()
+    expect(page.get_by_text("Shooting side")).to_be_visible()
     expect(page.get_by_text("Composite card")).to_be_visible()
     expect(page.get_by_text("Base: curry")).to_be_visible()
     expect(page.get_by_text("Upper: booker")).to_be_visible()
@@ -46,6 +50,12 @@ def test_fixture_page_shows_required_regions(page: Page, streamlit_url: str) -> 
     expect(page.get_by_text("You")).to_be_visible()
     expect(page.get_by_text("Match")).to_be_visible()
     expect(page.get_by_text("This clip may be unscorable.")).to_be_visible()
+    slider = page.get_by_role("slider")
+    expect(slider).to_be_visible()
+    slider.focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_text("You")).to_be_visible()
+    expect(page.get_by_text("Match")).to_be_visible()
 
 
 def test_fixture_page_matches_golden_screenshot(page: Page, streamlit_url: str) -> None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — Unreleased
+
+Pipeline version `0.2.0`. Crop, RTMW3D-X pose, dip/set/release phases, Base/Upper motion features, NBA library matching, Streamlit Jumpshot Creator, visual QA, Docker CPU/GPU images, and Playwright UI checks are in place.
+
+`shot.json` stores phases, Base features, Upper features, and match ids/distances. Schema version stays `1`.
+
 ## 0.1.0 — Unreleased
 
-Initial repository scaffold: Python package layout, `uv` workflow, and version smoke test. No application logic yet.
+Initial repository scaffold: Python package layout, `uv` workflow, and version smoke test.

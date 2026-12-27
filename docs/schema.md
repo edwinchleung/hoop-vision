@@ -79,7 +79,14 @@ Loaders refuse `schema_version` greater than the package `SCHEMA_VERSION`.
 
 ## `shot.json`
 
-Stub object with keys `phases`, `base_features`, `upper_features`, and `match`. Empty values are allowed until later pipeline stages fill them.
+Filled after pose analysis. Empty objects remain valid on records that have not been analyzed yet.
+
+| Field | Contents |
+|-------|----------|
+| `phases` | `dip`, `set`, and `release` frame indexes |
+| `base_features` | `knee_flexion_curve`, `hip_drop`, `stance_width`, `feet_vs_shoulders`, `feet_minus_shoulders` |
+| `upper_features` | `elbow_flare`, `set_point_height`, `release_angle`, `wrist_path_timing` |
+| `match` | `base_player_id`, `upper_player_id`, `base_distance`, `upper_distance` when a library match exists |
 
 ## `track.json` (optional)
 

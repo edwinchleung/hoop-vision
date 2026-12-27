@@ -35,7 +35,7 @@ Inspect `contact_sheet.png` only when `passed` is false. The numeric report is t
 
 Smoke tests in `tests/test_app_smoke.py` call view helpers and fixture uploads. They do not need a GPU or NBA clip.
 
-Playwright checks start the Streamlit app with `HOOP_UI_FIXTURE=1`, assert the required page regions, and write a screenshot to `artifacts/ui/<run_id>/jumpshot_creator.png`. The screenshot is compared with `tests/e2e/goldens/jumpshot_creator.png`. The verdict is numeric: mean absolute RGB difference must be at most `12.0` on a 0-255 scale.
+Playwright checks start the Streamlit app with `HOOP_UI_FIXTURE=1`, assert the required page regions, and write a screenshot to `artifacts/ui/<run_id>/jumpshot_creator.png`. The screenshot is compared with `tests/e2e/goldens/jumpshot_creator.png`. The verdict is numeric: mean absolute RGB difference must be at most `12.0` on a 0-255 scale. A screenshot whose shape does not match the golden fails; the golden is not resized.
 
 ```bash
 uv run playwright install chromium

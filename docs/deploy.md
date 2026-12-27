@@ -22,7 +22,7 @@ That builds the CPU image and runs Ruff plus pytest.
 
 ## GPU app image
 
-`docker/Dockerfile.gpu` uses an NVIDIA CUDA runtime base, installs runtime project dependencies with `uv sync --frozen --no-dev` (including Streamlit), and starts the Jumpshot Creator:
+`docker/Dockerfile.gpu` uses an NVIDIA CUDA 12.9 cuDNN runtime base, installs runtime project dependencies with `uv sync --frozen --no-dev` (including Streamlit), then replaces CPU `onnxruntime` with CUDA 12 `onnxruntime-gpu` so `HOOP_DEVICE=cuda` can run pose on the GPU. CPU CI stays on the lockfile CPU runtime. The image starts the Jumpshot Creator:
 
 ```text
 streamlit run src/hoop_vision/app/main.py --server.port=${HOOP_PORT} --server.address=0.0.0.0
@@ -56,7 +56,7 @@ docker compose -f compose.app.yml down
 Open `http://localhost:8501` after the container is healthy. Confirm Streamlit with:
 
 ```bash
-curl --fail http://127.0.0.1:8501/_stcore/health
+curl --fail http://127.0.0.1:${HOOP_PORT:-8501}/_stcore/health
 ```
 
 Set `HOOP_UI_FIXTURE=1` in `.env` or the shell to open the fixture UI without NBA clips or model weights. Live upload processing needs local weights under `HOOP_MODEL_ROOT` (`basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`) and `library.json` under the data library root (`data/library/library.json` on the host, `/data/library/library.json` in the container). See `docs/models.md`.
