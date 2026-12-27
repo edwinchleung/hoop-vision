@@ -1,4 +1,4 @@
-"""Ingest: phone and broadcast shooter lock."""
+"""Ingest: phone and broadcast shooter lock, plus padded crop."""
 
 from hoop_vision.ingest.broadcast import (
     BroadcastTrack,
@@ -7,6 +7,12 @@ from hoop_vision.ingest.broadcast import (
     lock_broadcast_shooter,
     save_broadcast_track,
     track_people,
+)
+from hoop_vision.ingest.crop import (
+    CropSidecar,
+    crop_shooter_boxes,
+    load_crop_sidecar,
+    save_crop_sidecar,
 )
 from hoop_vision.ingest.detect import BallBox, BasketballDetector, load_basketball_detector
 from hoop_vision.ingest.phone import (
@@ -21,15 +27,19 @@ __all__ = [
     "BallBox",
     "BasketballDetector",
     "BroadcastTrack",
+    "CropSidecar",
     "PersonBox",
     "PhoneTrack",
     "TrackedPerson",
+    "crop_shooter_boxes",
     "load_basketball_detector",
     "load_broadcast_track",
+    "load_crop_sidecar",
     "load_phone_track",
     "lock_broadcast_shooter",
     "lock_phone_shooter",
     "save_broadcast_track",
+    "save_crop_sidecar",
     "save_phone_track",
     "track_people",
 ]
