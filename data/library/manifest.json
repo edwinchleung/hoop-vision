@@ -1,0 +1,24 @@
+{
+  "players": [
+    {
+      "player_id": "curry",
+      "player_name": "Stephen Curry",
+      "clip": "curry.mp4"
+    },
+    {
+      "player_id": "thompson",
+      "player_name": "Klay Thompson",
+      "clip": "thompson.mp4"
+    },
+    {
+      "player_id": "durant",
+      "player_name": "Kevin Durant",
+      "clip": "durant.mp4"
+    },
+    {
+      "player_id": "booker",
+      "player_name": "Devin Booker",
+      "clip": "booker.mp4"
+    }
+  ]
+}
