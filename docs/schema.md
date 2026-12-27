@@ -9,7 +9,7 @@ data/processed/{shot_id}/{run_id}/
   meta.json
   pose.npz
   shot.json
-  track.json   (optional phone shooter lock)
+  track.json   (optional phone or broadcast shooter lock)
 ```
 
 Catalog database: `data/catalog/shots.sqlite` (inject a different path in tests).
@@ -80,13 +80,13 @@ Stub object with keys `phases`, `base_features`, `upper_features`, and `match`. 
 
 ## `track.json` (optional)
 
-Phone shooter lock sidecar. Missing `track.json` is valid for existing records; loaders do not require it. `SCHEMA_VERSION` is unchanged.
+Phone or broadcast shooter lock sidecar. Missing `track.json` is valid for existing records; loaders do not require it. `SCHEMA_VERSION` is unchanged.
 
 | Field | Type |
 |-------|------|
 | `shot_id` | str |
 | `run_id` | str |
-| `source_type` | `"phone"` |
+| `source_type` | `"phone"` \| `"broadcast"` |
 | `boxes` | list of `[x1, y1, x2, y2]` per frame |
 | `track_ids` | list of ints per frame (`1` is the locked shooter) |
 

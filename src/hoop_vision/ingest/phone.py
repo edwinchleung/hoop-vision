@@ -35,6 +35,18 @@ class PersonBox:
         """Return [x1, y1, x2, y2]."""
         return [self.x1, self.y1, self.x2, self.y2]
 
+    def iou(self, other: PersonBox) -> float:
+        """Return intersection-over-union with another person box."""
+        x1 = max(self.x1, other.x1)
+        y1 = max(self.y1, other.y1)
+        x2 = min(self.x2, other.x2)
+        y2 = min(self.y2, other.y2)
+        inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+        union = self.area() + other.area() - inter
+        if union <= 0.0:
+            return 0.0
+        return inter / union
+
 
 @dataclass(slots=True)
 class PhoneTrack:
@@ -74,21 +86,14 @@ def save_phone_track(
     processed_root: Path | None = None,
 ) -> Path:
     """Write optional track.json for a phone lock run."""
-    shot_id = require_path_id(shot_id, "shot_id")
-    run_id = require_path_id(run_id, "run_id")
-    root = DEFAULT_PROCESSED_ROOT if processed_root is None else Path(processed_root)
-    run_dir = root / shot_id / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
-    path = run_dir / "track.json"
-    payload = {
-        "shot_id": shot_id,
-        "run_id": run_id,
-        "source_type": "phone",
-        "boxes": [box.as_xyxy() for box in track.boxes],
-        "track_ids": list(track.track_ids),
-    }
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return path
+    return save_track_sidecar(
+        shot_id,
+        run_id,
+        track.boxes,
+        track.track_ids,
+        source_type="phone",
+        processed_root=processed_root,
+    )
 
 
 def load_phone_track(
@@ -98,6 +103,48 @@ def load_phone_track(
     processed_root: Path | None = None,
 ) -> PhoneTrack:
     """Read track.json for a phone lock run."""
+    boxes, track_ids = load_track_sidecar(
+        shot_id,
+        run_id,
+        processed_root=processed_root,
+    )
+    return PhoneTrack(boxes=boxes, track_ids=track_ids)
+
+
+def save_track_sidecar(
+    shot_id: str,
+    run_id: str,
+    boxes: Sequence[PersonBox],
+    track_ids: Sequence[int],
+    *,
+    source_type: str,
+    processed_root: Path | None = None,
+) -> Path:
+    """Write optional track.json for a phone or broadcast lock run."""
+    shot_id = require_path_id(shot_id, "shot_id")
+    run_id = require_path_id(run_id, "run_id")
+    root = DEFAULT_PROCESSED_ROOT if processed_root is None else Path(processed_root)
+    run_dir = root / shot_id / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / "track.json"
+    payload = {
+        "shot_id": shot_id,
+        "run_id": run_id,
+        "source_type": source_type,
+        "boxes": [box.as_xyxy() for box in boxes],
+        "track_ids": list(track_ids),
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_track_sidecar(
+    shot_id: str,
+    run_id: str,
+    *,
+    processed_root: Path | None = None,
+) -> tuple[list[PersonBox], list[int]]:
+    """Read boxes and track ids from optional track.json."""
     shot_id = require_path_id(shot_id, "shot_id")
     run_id = require_path_id(run_id, "run_id")
     root = DEFAULT_PROCESSED_ROOT if processed_root is None else Path(processed_root)
@@ -107,7 +154,7 @@ def load_phone_track(
         PersonBox(x1=box[0], y1=box[1], x2=box[2], y2=box[3]) for box in payload["boxes"]
     ]
     track_ids = [int(track_id) for track_id in payload["track_ids"]]
-    return PhoneTrack(boxes=boxes, track_ids=track_ids)
+    return boxes, track_ids
 
 
 def _initial_lock(
@@ -137,19 +184,7 @@ def _box_under_click(frame_boxes: Sequence[PersonBox], click_xy: tuple[float, fl
 def _follow_box(previous: PersonBox, frame_boxes: Sequence[PersonBox]) -> PersonBox:
     if not frame_boxes:
         return previous
-    best = max(frame_boxes, key=lambda box: _iou(previous, box))
-    if _iou(previous, best) < IOU_FOLLOW_MIN:
+    best = max(frame_boxes, key=previous.iou)
+    if previous.iou(best) < IOU_FOLLOW_MIN:
         return previous
     return best
-
-
-def _iou(left: PersonBox, right: PersonBox) -> float:
-    x1 = max(left.x1, right.x1)
-    y1 = max(left.y1, right.y1)
-    x2 = min(left.x2, right.x2)
-    y2 = min(left.y2, right.y2)
-    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-    union = left.area() + right.area() - inter
-    if union <= 0.0:
-        return 0.0
-    return inter / union
