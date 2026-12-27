@@ -53,6 +53,8 @@ Loaders refuse `schema_version` greater than the package `SCHEMA_VERSION`.
 
 `J` defaults to 17. Store fps in `meta.json` and per-frame seconds in `timestamps`; do not assume 30 FPS.
 
+`keypoints_2d` are full-frame pixel coordinates. Pose runs on the shooter crop; crop-local joints are shifted by the crop origin before save. If RTMW3D-X emits 133 whole-body joints, only the 17 COCO body joints below are stored.
+
 ### COCO-17 joint order
 
 | Index | Joint |
