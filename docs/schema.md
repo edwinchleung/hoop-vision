@@ -111,3 +111,25 @@ Padded and stabilized shooter crop sidecar. Missing `crop.json` is valid for exi
 - `save_shot(...)` writes the record files and inserts a catalog row
 - `load_shot(shot_id, run_id=None, ...)` loads the latest run when `run_id` is omitted
 - `list_shots(...)` queries the catalog
+- `query_records(...)` filters catalog rows by player, source, quality flags, and labels
+- `load_shot_tensors(shot_id, run_id=None, ...)` returns pose tensors for one shot
+- `load_batch(shot_ids, ...)` returns a list of per-shot tensors with variable `T`
+- `as_torch(batch_item)` converts one shot's NumPy arrays to `torch.Tensor`
+- `export_split_manifest(path, shot_ids, split_name)` writes JSON without copying videos or arrays
+
+## Dataset tensors
+
+`load_shot_tensors` returns float32 arrays. Preferred keypoints use smoothed arrays when those arrays are present; raw arrays are always included.
+
+| Array | dtype | shape |
+|-------|-------|-------|
+| `keypoints_3d` | float32 | `[T, 17, 3]` |
+| `keypoints_2d` | float32 | `[T, 17, 2]` |
+| `scores` | float32 | `[T, 17]` |
+| `timestamps` | float32 | `[T]` |
+| `keypoints_3d_raw` | float32 | `[T, 17, 3]` |
+| `keypoints_2d_raw` | float32 | `[T, 17, 2]` |
+
+`T` is the shot's frame count and may differ across a batch. `load_batch` does not pad.
+
+A split manifest is JSON with `split_name` and a `shots` list. Each entry has `shot_id`, `run_id`, `record_dir`, and `labels`.
