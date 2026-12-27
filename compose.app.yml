@@ -1,0 +1,28 @@
+# GPU app. Requires the NVIDIA Container Toolkit (`nvidia` runtime).
+# Docker Compose requests GPUs with driver nvidia; the engine maps that onto the nvidia runtime.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.gpu
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOOP_DATA_ROOT: /data
+      HOOP_MODEL_ROOT: /models
+      HOOP_DEVICE: ${HOOP_DEVICE:-cuda}
+      HOOP_PORT: ${HOOP_PORT:-8501}
+    ports:
+      - "${HOOP_PORT:-8501}:${HOOP_PORT:-8501}"
+    volumes:
+      - ./data:/data
+      - ./data/models:/models
+    gpus: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

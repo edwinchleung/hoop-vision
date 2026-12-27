@@ -1,0 +1,30 @@
+FROM nvidia/cuda:12.8.1-runtime-ubuntu24.04
+
+COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /usr/local/bin/
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_PYTHON_PREFERENCE=only-managed \
+    HOOP_DATA_ROOT=/data \
+    HOOP_MODEL_ROOT=/models \
+    HOOP_DEVICE=cuda \
+    HOOP_PORT=8501 \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && uv python install 3.13
+
+COPY . .
+
+RUN uv sync --frozen --no-dev --python 3.13
+
+EXPOSE 8501
+
+# Streamlit is not wired yet. T15 replaces this health server with the real app.
+CMD ["python", "-c", "import os\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nport = int(os.environ.get('HOOP_PORT', '8501'))\nclass HealthHandler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header('Content-Type', 'text/plain; charset=utf-8')\n        self.end_headers()\n        self.wfile.write(b'hoop-vision gpu image ready\\n')\n    def log_message(self, format, *args):\n        return\nThreadingHTTPServer(('0.0.0.0', port), HealthHandler).serve_forever()"]

@@ -1,0 +1,6 @@
+services:
+  test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.cpu
+    command: ["sh", "-c", "ruff check . && ruff format --check . && pytest"]

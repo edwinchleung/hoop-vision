@@ -36,6 +36,7 @@ data/catalog/*.sqlite
 # Secrets
 .env
 .env.*
+!.env.example
 
 # Generated outputs
 artifacts/
