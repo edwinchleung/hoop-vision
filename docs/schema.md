@@ -9,6 +9,7 @@ data/processed/{shot_id}/{run_id}/
   meta.json
   pose.npz
   shot.json
+  track.json   (optional phone shooter lock)
 ```
 
 Catalog database: `data/catalog/shots.sqlite` (inject a different path in tests).
@@ -76,6 +77,18 @@ Loaders refuse `schema_version` greater than the package `SCHEMA_VERSION`.
 ## `shot.json`
 
 Stub object with keys `phases`, `base_features`, `upper_features`, and `match`. Empty values are allowed until later pipeline stages fill them.
+
+## `track.json` (optional)
+
+Phone shooter lock sidecar. Missing `track.json` is valid for existing records; loaders do not require it. `SCHEMA_VERSION` is unchanged.
+
+| Field | Type |
+|-------|------|
+| `shot_id` | str |
+| `run_id` | str |
+| `source_type` | `"phone"` |
+| `boxes` | list of `[x1, y1, x2, y2]` per frame |
+| `track_ids` | list of ints per frame (`1` is the locked shooter) |
 
 ## API
 
