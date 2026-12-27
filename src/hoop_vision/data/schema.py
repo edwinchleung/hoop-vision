@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -237,8 +237,12 @@ def validate_pose_arrays(
     if score_arr.shape != (frame_count, joint_count):
         raise ValueError("scores must have shape [T, J]")
 
-    smooth_3d = _optional_smooth(keypoints_3d_smooth, (frame_count, joint_count, 3), "keypoints_3d_smooth")
-    smooth_2d = _optional_smooth(keypoints_2d_smooth, (frame_count, joint_count, 2), "keypoints_2d_smooth")
+    smooth_3d = _optional_smooth(
+        keypoints_3d_smooth, (frame_count, joint_count, 3), "keypoints_3d_smooth"
+    )
+    smooth_2d = _optional_smooth(
+        keypoints_2d_smooth, (frame_count, joint_count, 2), "keypoints_2d_smooth"
+    )
     return kp3, kp2, score_arr, times, smooth_3d, smooth_2d
 
 

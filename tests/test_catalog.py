@@ -217,9 +217,7 @@ def test_save_shot_writes_optional_smoothed_arrays(tmp_path: Path) -> None:
 def test_load_shot_rejects_future_schema_version(tmp_path: Path) -> None:
     """Loader raises when meta.json schema_version is newer than SCHEMA_VERSION."""
     saved = _save_fixture(tmp_path, shot_id="shot-future")
-    meta_path = (
-        tmp_path / "processed" / "shot-future" / saved.meta.run_id / "meta.json"
-    )
+    meta_path = tmp_path / "processed" / "shot-future" / saved.meta.run_id / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     meta["schema_version"] = SCHEMA_VERSION + 1
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
@@ -237,14 +235,10 @@ def test_load_shot_rejects_future_schema_version(tmp_path: Path) -> None:
     "missing_key",
     ["git_sha", "model_ids", "quality_flags", "labels", "player_name"],
 )
-def test_load_shot_rejects_missing_required_meta_fields(
-    tmp_path: Path, missing_key: str
-) -> None:
+def test_load_shot_rejects_missing_required_meta_fields(tmp_path: Path, missing_key: str) -> None:
     """Loader raises when a locked meta.json field is absent."""
     saved = _save_fixture(tmp_path, shot_id="shot-missing-meta")
-    meta_path = (
-        tmp_path / "processed" / "shot-missing-meta" / saved.meta.run_id / "meta.json"
-    )
+    meta_path = tmp_path / "processed" / "shot-missing-meta" / saved.meta.run_id / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     del meta[missing_key]
     meta_path.write_text(json.dumps(meta), encoding="utf-8")
