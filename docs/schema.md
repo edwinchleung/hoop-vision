@@ -1,0 +1,84 @@
+# Shot schema
+
+One processed shot is one versioned record, loaded by `shot_id`. Folder walking is not the API.
+
+## Layout
+
+```
+data/processed/{shot_id}/{run_id}/
+  meta.json
+  pose.npz
+  shot.json
+```
+
+Catalog database: `data/catalog/shots.sqlite` (inject a different path in tests).
+
+Reprocessing the same `shot_id` writes a new `run_id` directory. Previous runs stay on disk.
+
+## `meta.json`
+
+| Field | Type |
+|-------|------|
+| `schema_version` | int |
+| `pipeline_version` | str |
+| `git_sha` | str |
+| `git_dirty` | bool |
+| `run_id` | str |
+| `shot_id` | str |
+| `source_type` | `"broadcast"` \| `"phone"` |
+| `player_name` | str \| null |
+| `fps` | float |
+| `frame_count` | int |
+| `camera_notes` | str |
+| `model_ids` | `{detector, pose}` strings |
+| `model_hashes` | `{detector, pose}` strings |
+| `quality_flags` | list[str] |
+| `labels` | optional keys: `player_id`, `shot_type`, `make_miss`, `camera_view` |
+| `created_at` | str |
+
+Loaders refuse `schema_version` greater than the package `SCHEMA_VERSION`.
+
+## `pose.npz`
+
+| Array | dtype | shape |
+|-------|-------|-------|
+| `keypoints_3d` | float32 | `[T, J, 3]` |
+| `keypoints_2d` | float32 | `[T, J, 2]` |
+| `scores` | float32 | `[T, J]` |
+| `timestamps` | float32 | `[T]` |
+| `keypoints_3d_smooth` | float32 | `[T, J, 3]` (optional) |
+| `keypoints_2d_smooth` | float32 | `[T, J, 2]` (optional) |
+
+`J` defaults to 17. Store fps in `meta.json` and per-frame seconds in `timestamps`; do not assume 30 FPS.
+
+### COCO-17 joint order
+
+| Index | Joint |
+|------:|-------|
+| 0 | nose |
+| 1 | left_eye |
+| 2 | right_eye |
+| 3 | left_ear |
+| 4 | right_ear |
+| 5 | left_shoulder |
+| 6 | right_shoulder |
+| 7 | left_elbow |
+| 8 | right_elbow |
+| 9 | left_wrist |
+| 10 | right_wrist |
+| 11 | left_hip |
+| 12 | right_hip |
+| 13 | left_knee |
+| 14 | right_knee |
+| 15 | left_ankle |
+| 16 | right_ankle |
+
+## `shot.json`
+
+Stub object with keys `phases`, `base_features`, `upper_features`, and `match`. Empty values are allowed until later pipeline stages fill them.
+
+## API
+
+- `save_shot(...)` writes the record files and inserts a catalog row
+- `load_shot(shot_id, run_id=None, ...)` loads the latest run when `run_id` is omitted
+- `list_shots(...)` queries the catalog

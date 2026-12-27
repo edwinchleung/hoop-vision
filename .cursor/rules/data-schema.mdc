@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Data schema
 
-Every processed shot is a versioned record under `data/processed/{shot_id}/` with:
+Every processed shot is a versioned record under `data/processed/{shot_id}/{run_id}/` with:
 
 - `meta.json` — versions, models, source, fps, quality flags
 - `pose.npz` — fixed arrays (see below)
@@ -15,14 +15,16 @@ Catalog: `data/catalog/shots.sqlite` indexes by `shot_id` and metadata.
 
 ## Pose layout (`pose.npz`)
 
-Fixed keys and shapes; joint order documented in schema code later:
+Fixed keys and shapes; joint order is COCO-17 (see `docs/schema.md`):
 
 | Array | Shape |
 |-------|-------|
-| `keypoints_3d` | `[T, J, 3]` raw and smoothed |
-| `keypoints_2d` | `[T, J, 2]` raw and smoothed |
+| `keypoints_3d` | `[T, J, 3]` |
+| `keypoints_2d` | `[T, J, 2]` |
 | `scores` | `[T, J]` |
-| timestamps | per-frame seconds |
+| `timestamps` | `[T]` per-frame seconds |
+| `keypoints_3d_smooth` | `[T, J, 3]` optional |
+| `keypoints_2d_smooth` | `[T, J, 2]` optional |
 
 Store fps and timestamps; do not assume 30 FPS.
 
@@ -40,7 +42,7 @@ shutil.rmtree(record_dir)
 np.savez(out, kp=joints)
 
 # Good — new run directory, version stamped meta, canonical keys
-run_dir = record_dir / run_id
+run_dir = processed_root / shot_id / run_id
 write_meta(run_dir / "meta.json", schema_version=SCHEMA_VERSION, ...)
 save_pose_npz(run_dir / "pose.npz", keypoints_3d=..., scores=...)
 ```
