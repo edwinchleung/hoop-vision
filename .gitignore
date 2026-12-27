@@ -1,0 +1,44 @@
+# Virtual environments
+.venv/
+
+# Python caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Build artifacts
+build/
+dist/
+wheels/
+*.egg-info
+*.py[oc]
+
+# Video
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+*.task
+
+# NumPy arrays
+*.npy
+*.npz
+
+# Local catalog databases
+data/catalog/*.sqlite
+
+# Secrets
+.env
+.env.*
+
+# Generated outputs
+artifacts/
+
+# Agent planning (not part of the package)
+.superpowers/
