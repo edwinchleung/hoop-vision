@@ -14,7 +14,6 @@ from hoop_vision.data.schema import (
     DEFAULT_PROCESSED_ROOT,
     POSE_KEYS,
     CatalogRow,
-    ShotFeatures,
     ShotMeta,
     ShotRecord,
     empty_shot_features,
@@ -124,17 +123,25 @@ def load_shot(
         raise FileNotFoundError(record_dir)
     meta = meta_from_mapping(json.loads(meta_path.read_text(encoding="utf-8")))
     pose = _read_pose(record_dir / "pose.npz")
+    kp3, kp2, score_arr, times, smooth_3d, smooth_2d = validate_pose_arrays(
+        pose["keypoints_3d"],
+        pose["keypoints_2d"],
+        pose["scores"],
+        pose["timestamps"],
+        pose.get("keypoints_3d_smooth"),
+        pose.get("keypoints_2d_smooth"),
+    )
     shot_payload = json.loads((record_dir / "shot.json").read_text(encoding="utf-8"))
     return ShotRecord(
         meta=meta,
-        keypoints_3d=pose["keypoints_3d"],
-        keypoints_2d=pose["keypoints_2d"],
-        scores=pose["scores"],
-        timestamps=pose["timestamps"],
+        keypoints_3d=kp3,
+        keypoints_2d=kp2,
+        scores=score_arr,
+        timestamps=times,
         shot=shot_features_from_mapping(shot_payload),
         record_dir=record_dir,
-        keypoints_3d_smooth=pose.get("keypoints_3d_smooth"),
-        keypoints_2d_smooth=pose.get("keypoints_2d_smooth"),
+        keypoints_3d_smooth=smooth_3d,
+        keypoints_2d_smooth=smooth_2d,
     )
 
 

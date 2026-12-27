@@ -16,6 +16,24 @@ DEFAULT_CATALOG_PATH = Path("data/catalog/shots.sqlite")
 SOURCE_TYPES = frozenset({"broadcast", "phone"})
 LABEL_KEYS = frozenset({"player_id", "shot_type", "make_miss", "camera_view"})
 POSE_KEYS = ("keypoints_3d", "keypoints_2d", "scores", "timestamps")
+REQUIRED_META_KEYS = (
+    "schema_version",
+    "pipeline_version",
+    "git_sha",
+    "git_dirty",
+    "run_id",
+    "shot_id",
+    "source_type",
+    "player_name",
+    "fps",
+    "frame_count",
+    "camera_notes",
+    "model_ids",
+    "model_hashes",
+    "quality_flags",
+    "labels",
+    "created_at",
+)
 
 
 class UnsupportedSchemaError(ValueError):
@@ -153,6 +171,16 @@ def parse_model_pair(value: Mapping[str, str] | None) -> ModelPair:
     return ModelPair(detector=str(value.get("detector", "")), pose=str(value.get("pose", "")))
 
 
+def parse_required_model_pair(value: object, name: str) -> ModelPair:
+    """Parse a meta.json model object that must include detector and pose."""
+    if not isinstance(value, Mapping):
+        raise ValueError(f"meta.json {name} must be an object")
+    missing = [key for key in ("detector", "pose") if key not in value]
+    if missing:
+        raise ValueError(f"meta.json {name} missing required fields: {missing}")
+    return ModelPair(detector=str(value["detector"]), pose=str(value["pose"]))
+
+
 def parse_labels(value: Mapping[str, str] | None) -> dict[str, str]:
     """Keep only known optional label keys."""
     if not value:
@@ -229,7 +257,11 @@ def _optional_smooth(
 
 def meta_from_mapping(payload: Mapping[str, object]) -> ShotMeta:
     """Build ShotMeta from a decoded meta.json object."""
-    version = payload.get("schema_version")
+    missing = [key for key in REQUIRED_META_KEYS if key not in payload]
+    if missing:
+        raise ValueError(f"meta.json missing required fields: {missing}")
+
+    version = payload["schema_version"]
     if not isinstance(version, int):
         raise ValueError("meta.json schema_version must be an int")
     if version > SCHEMA_VERSION:
@@ -237,14 +269,14 @@ def meta_from_mapping(payload: Mapping[str, object]) -> ShotMeta:
             f"Unsupported schema_version {version}; this package supports up to {SCHEMA_VERSION}"
         )
 
-    labels_raw = payload.get("labels") or {}
+    labels_raw = payload["labels"]
     if not isinstance(labels_raw, Mapping):
         raise ValueError("meta.json labels must be an object")
-    flags_raw = payload.get("quality_flags") or []
+    flags_raw = payload["quality_flags"]
     if not isinstance(flags_raw, list):
         raise ValueError("meta.json quality_flags must be a list")
 
-    player_name = payload.get("player_name")
+    player_name = payload["player_name"]
     if player_name is not None:
         player_name = str(player_name)
 
@@ -260,8 +292,8 @@ def meta_from_mapping(payload: Mapping[str, object]) -> ShotMeta:
         fps=float(payload["fps"]),
         frame_count=int(payload["frame_count"]),
         camera_notes=str(payload["camera_notes"]),
-        model_ids=parse_model_pair(_mapping_or_none(payload.get("model_ids"))),
-        model_hashes=parse_model_pair(_mapping_or_none(payload.get("model_hashes"))),
+        model_ids=parse_required_model_pair(payload["model_ids"], "model_ids"),
+        model_hashes=parse_required_model_pair(payload["model_hashes"], "model_hashes"),
         quality_flags=parse_quality_flags([str(flag) for flag in flags_raw]),
         labels=parse_labels({str(key): str(item) for key, item in labels_raw.items()}),
         created_at=str(payload["created_at"]),
@@ -276,14 +308,6 @@ def shot_features_from_mapping(payload: Mapping[str, object]) -> ShotFeatures:
         upper_features=_object_dict(payload.get("upper_features")),
         match=_object_dict(payload.get("match")),
     )
-
-
-def _mapping_or_none(value: object) -> Mapping[str, str] | None:
-    if value is None:
-        return None
-    if not isinstance(value, Mapping):
-        raise ValueError("model ids/hashes must be objects")
-    return {str(key): str(item) for key, item in value.items()}
 
 
 def _object_dict(value: object) -> dict[str, object]:

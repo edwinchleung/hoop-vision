@@ -108,6 +108,11 @@ def test_list_shots_queries_catalog(tmp_path: Path) -> None:
     assert curry_rows[0].run_id == first.meta.run_id
     assert curry_rows[0].source_type == "broadcast"
 
+    broadcast_rows = list_shots(source_type="broadcast", catalog_path=catalog_path)
+    assert {row.shot_id for row in broadcast_rows} == {"shot-a", "shot-b"}
+    phone_rows = list_shots(source_type="phone", catalog_path=catalog_path)
+    assert phone_rows == []
+
 
 def test_load_shot_reloads_saved_record(tmp_path: Path) -> None:
     """load_shot returns the same arrays and metadata that were saved."""
@@ -222,6 +227,49 @@ def test_load_shot_rejects_future_schema_version(tmp_path: Path) -> None:
     with pytest.raises(UnsupportedSchemaError, match="schema_version"):
         load_shot(
             "shot-future",
+            saved.meta.run_id,
+            processed_root=tmp_path / "processed",
+            catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        )
+
+
+@pytest.mark.parametrize(
+    "missing_key",
+    ["git_sha", "model_ids", "quality_flags", "labels", "player_name"],
+)
+def test_load_shot_rejects_missing_required_meta_fields(
+    tmp_path: Path, missing_key: str
+) -> None:
+    """Loader raises when a locked meta.json field is absent."""
+    saved = _save_fixture(tmp_path, shot_id="shot-missing-meta")
+    meta_path = (
+        tmp_path / "processed" / "shot-missing-meta" / saved.meta.run_id / "meta.json"
+    )
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    del meta[missing_key]
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=missing_key):
+        load_shot(
+            "shot-missing-meta",
+            saved.meta.run_id,
+            processed_root=tmp_path / "processed",
+            catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        )
+
+
+def test_load_shot_rejects_invalid_pose_shapes(tmp_path: Path) -> None:
+    """Loader raises when pose.npz arrays do not match the locked shapes."""
+    saved = _save_fixture(tmp_path, shot_id="shot-bad-pose")
+    pose_path = tmp_path / "processed" / "shot-bad-pose" / saved.meta.run_id / "pose.npz"
+    with np.load(pose_path) as archive:
+        arrays = {key: np.array(archive[key]) for key in archive.files}
+    arrays["keypoints_3d"] = arrays["keypoints_3d"][:, :, :2]
+    np.savez(pose_path, **arrays)
+
+    with pytest.raises(ValueError, match="keypoints_3d"):
+        load_shot(
+            "shot-bad-pose",
             saved.meta.run_id,
             processed_root=tmp_path / "processed",
             catalog_path=tmp_path / "catalog" / "shots.sqlite",
