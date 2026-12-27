@@ -1,6 +1,6 @@
 # Deploy
 
-The same images run on this PC and later in the cloud. Config comes from environment variables. Secrets stay out of the images; copy `.env.example` to `.env` and never commit `.env`.
+The same GPU image runs on this PC and later in the cloud. Config comes from environment variables. Secrets stay out of the images; copy `.env.example` to `.env` and never commit `.env`.
 
 | Variable | Role | Local default |
 |----------|------|----------------|
@@ -8,6 +8,7 @@ The same images run on this PC and later in the cloud. Config comes from environ
 | `HOOP_MODEL_ROOT` | Model / weight cache | `data/models` on the host; `/models` in the GPU container |
 | `HOOP_DEVICE` | Inference device | `cuda` |
 | `HOOP_PORT` | App listen port | `8501` |
+| `HOOP_UI_FIXTURE` | Fixture Jumpshot Creator UI | unset (live processing) |
 
 ## CPU test image
 
@@ -21,21 +22,47 @@ That builds the CPU image and runs Ruff plus pytest.
 
 ## GPU app image
 
-`docker/Dockerfile.gpu` uses an NVIDIA CUDA runtime base, installs project dependencies, and currently starts a placeholder health server on `HOOP_PORT`. Streamlit is wired in a later task.
+`docker/Dockerfile.gpu` uses an NVIDIA CUDA runtime base, installs runtime project dependencies with `uv sync --frozen --no-dev` (including Streamlit), and starts the Jumpshot Creator:
 
-`compose.app.yml` builds that image, publishes `HOOP_PORT`, and mounts `./data` at `/data` plus `./data/models` at `/models`.
+```text
+streamlit run src/hoop_vision/app/main.py --server.port=${HOOP_PORT} --server.address=0.0.0.0
+```
+
+The process binds `0.0.0.0` on `HOOP_PORT` (default `8501`). Playwright is not installed in the GPU image. OpenCV runtime libraries (`libxcb1`, `libgl1`, `libglib2.0-0`) stay in the image.
+
+`compose.app.yml` builds that image, requests the NVIDIA GPU, publishes `HOOP_PORT`, and mounts `./data` at `/data` plus `./data/models` at `/models`. Compose health-checks Streamlit at `http://127.0.0.1:${HOOP_PORT}/_stcore/health`. A healthy response body is `ok`.
 
 GPU access needs the NVIDIA Container Toolkit and the Docker `nvidia` runtime. Compose requests the GPU with `driver: nvidia` (and `gpus: all`).
 
-```bash
-cp .env.example .env
-docker compose -f compose.app.yml up --build
+### Start, stop, status
+
+From the repo root in PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+.\scripts\deploy_local.ps1 start
+.\scripts\deploy_local.ps1 status
+.\scripts\deploy_local.ps1 stop
 ```
 
-Open `http://localhost:8501` for the placeholder ready response.
+`start` builds the GPU image and runs the container in the background. Equivalent Compose commands:
+
+```bash
+docker compose -f compose.app.yml up --build -d
+docker compose -f compose.app.yml ps
+docker compose -f compose.app.yml down
+```
+
+Open `http://localhost:8501` after the container is healthy. Confirm Streamlit with:
+
+```bash
+curl --fail http://127.0.0.1:8501/_stcore/health
+```
+
+Set `HOOP_UI_FIXTURE=1` in `.env` or the shell to open the fixture UI without NBA clips or model weights. Live upload processing needs local weights under `HOOP_MODEL_ROOT` (`basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`) and `library.json` under the data library root (`data/library/library.json` on the host, `/data/library/library.json` in the container). See `docs/models.md`.
 
 If a host has no NVIDIA runtime, the GPU compose file will not start the container with a GPU. Use a CUDA-capable machine, or wait for cloud deploy.
 
 ## Cloud
 
-Cloud deploy uses this same GPU image plus environment variables (`HOOP_DATA_ROOT`, `HOOP_MODEL_ROOT`, `HOOP_DEVICE`, `HOOP_PORT`) and mounted or attached data and model storage. This task does not provision a cloud host.
+Cloud deploy uses this same GPU image plus environment variables (`HOOP_DATA_ROOT`, `HOOP_MODEL_ROOT`, `HOOP_DEVICE`, `HOOP_PORT`) and mounted or attached data and model storage. This repository does not provision a cloud host, VM, or domain.

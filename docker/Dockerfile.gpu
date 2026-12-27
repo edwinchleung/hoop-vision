@@ -16,7 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libxcb1 libgl1 libglib2.0-0 \
+    && apt-get install -y --no-install-recommends ca-certificates curl libxcb1 libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/* \
     && uv python install 3.13
 
@@ -26,5 +26,4 @@ RUN uv sync --frozen --no-dev --python 3.13
 
 EXPOSE 8501
 
-# Streamlit is not wired yet. T15 replaces this health server with the real app.
-CMD ["python", "-c", "import os\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nport = int(os.environ.get('HOOP_PORT', '8501'))\nclass HealthHandler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header('Content-Type', 'text/plain; charset=utf-8')\n        self.end_headers()\n        self.wfile.write(b'hoop-vision gpu image ready\\n')\n    def log_message(self, format, *args):\n        return\nThreadingHTTPServer(('0.0.0.0', port), HealthHandler).serve_forever()"]
+CMD ["sh", "-c", "exec streamlit run src/hoop_vision/app/main.py --server.port=${HOOP_PORT} --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false --server.fileWatcherType=none"]

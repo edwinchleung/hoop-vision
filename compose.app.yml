@@ -13,11 +13,25 @@ services:
       HOOP_MODEL_ROOT: /models
       HOOP_DEVICE: ${HOOP_DEVICE:-cuda}
       HOOP_PORT: ${HOOP_PORT:-8501}
+      HOOP_UI_FIXTURE: ${HOOP_UI_FIXTURE:-}
     ports:
       - "${HOOP_PORT:-8501}:${HOOP_PORT:-8501}"
     volumes:
       - ./data:/data
       - ./data/models:/models
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "--fail",
+          "--silent",
+          "http://127.0.0.1:${HOOP_PORT:-8501}/_stcore/health",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
     gpus: all
     deploy:
       resources:
