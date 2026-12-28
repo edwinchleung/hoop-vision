@@ -34,10 +34,15 @@ wheels/
 # Local catalog databases
 data/catalog/*.sqlite
 
-# Local library index and processed shot records
+# Local library index, ingest ledger, and processed shot records
 data/library/library.json
+data/library/ingest-ledger.json
 data/processed/**
 !data/processed/.gitkeep
+
+# Local inbox clips and sidecars
+data/inbox/**
+!data/inbox/.gitkeep
 
 # Secrets
 .env

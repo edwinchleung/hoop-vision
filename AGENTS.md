@@ -12,6 +12,7 @@ src/hoop_vision/
   pose/        # RTMW3D extraction, smoothing, overlay
   shot/        # dip / set / release detection, kinematic features
   match/       # NBA library, Base/Upper motion match, DTW
+  library/     # inbox scan, sidecar, hash ledger, batch ingest
   data/        # shot schema, catalog, loaders, export
   app/         # Jumpshot Creator pipeline and view helpers (UI in web/)
   api/         # FastAPI HTTP API
@@ -27,6 +28,7 @@ data/
   raw/         # source videos (gitignored)
   processed/   # per-shot record folders (gitignored arrays)
   library/     # NBA reference clips (gitignored)
+  inbox/       # licensed local clips + sidecars (gitignored)
   catalog/     # shots.sqlite index (gitignored when populated)
   models/      # downloaded weights (gitignored)
 ```

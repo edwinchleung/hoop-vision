@@ -10,6 +10,7 @@ Harness entrypoints (thin CLIs over `src/hoop_vision/harness/`):
 | `uv run python scripts/verify.py` | CI-parity plus local agent gates. `--skip-e2e` skips Playwright; `--live` runs live eval when doctor is ready; `--docker` also runs the CPU compose test image |
 | `uv run python scripts/run_qa.py` | Synthetic visual QA (agent-readable) |
 | `uv run python scripts/run_live_eval.py` | Optional local live eval |
+| `uv run python scripts/ingest_library.py` | Licensed local inbox ingest for jumpshot clips |
 
 Read JSON reports under `artifacts/`. Do not scrape terminal color for the verdict.
 

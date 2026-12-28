@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Inbox ingest for owned or licensed pre-trimmed jumpshot clips (`scripts/ingest_library.py`). Resume skips accepted and rejected content hashes for the current `PIPELINE_VERSION`. Package version and pipeline version are unchanged.
+
 ## 0.4.0 — 2026-12-28
 
 Package version `0.4.0`. Pipeline version `0.4.0`. Light analysis workspace redesign: tokenized neutrals, one orange accent, and shared UI primitives. Creator results lead with dual playback and full-width canvases. History, Library, and Settings are restyled for the same light workspace.
