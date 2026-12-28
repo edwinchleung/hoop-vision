@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +14,7 @@ from hoop_vision.data import load_shot, save_shot
 from hoop_vision.match.library import load_library
 from hoop_vision.shot import analyze_shot, write_shot_features
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 JOINT_COUNT = 17
 FRAME_COUNT = 20
 
@@ -52,6 +55,47 @@ def _save_analyzed_clip(
         player_id,
         player_name,
     )
+
+
+def _stub_library_clip_pose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub pose extraction and hashes at hoop_vision.match.build."""
+
+    def fake_extract_clip_pose(
+        _video_path: Path,
+        _source_type: str,
+        **_kwargs: object,
+    ) -> tuple[dict[str, np.ndarray], float, tuple[str, ...]]:
+        keypoints_3d = np.zeros((FRAME_COUNT, JOINT_COUNT, 3), dtype=np.float32)
+        keypoints_2d = _jumpshot_joints()
+        keypoints_3d[:, :, :2] = keypoints_2d
+        scores = np.full((FRAME_COUNT, JOINT_COUNT), 0.95, dtype=np.float32)
+        timestamps = np.arange(FRAME_COUNT, dtype=np.float32) / 30.0
+        pose = {
+            "keypoints_3d": keypoints_3d,
+            "keypoints_2d": keypoints_2d,
+            "scores": scores,
+            "timestamps": timestamps,
+            "keypoints_3d_smooth": keypoints_3d.copy(),
+            "keypoints_2d_smooth": keypoints_2d.copy(),
+        }
+        return pose, 30.0, ()
+
+    monkeypatch.setattr("hoop_vision.match.build.extract_clip_pose", fake_extract_clip_pose)
+    monkeypatch.setattr(
+        "hoop_vision.match.build.model_weight_hashes",
+        lambda *_args, **_kwargs: {"detector": "det-hash", "pose": "pose-hash"},
+    )
+
+
+def _load_build_library_cli():
+    """Load scripts/build_library.py as a module for thin CLI tests."""
+    script_path = REPO_ROOT / "scripts" / "build_library.py"
+    spec = importlib.util.spec_from_file_location("build_library_cli", script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _save_analyzed_clip_at(
@@ -278,6 +322,139 @@ def test_process_library_clip_resolves_hoop_data_root(
 
     assert record.record_dir.is_relative_to(tmp_path / "processed")
     assert (tmp_path / "catalog" / "shots.sqlite").is_file()
+
+
+def test_process_library_clip_stamps_metadata_features_and_new_run_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """process_library_clip catalogs labels, player name, features, and new runs."""
+    from hoop_vision.match.build import LibraryClip, process_library_clip
+
+    processed_root = tmp_path / "processed"
+    catalog_path = tmp_path / "catalog" / "shots.sqlite"
+    video_path = tmp_path / "tiny.mp4"
+    video_path.write_bytes(b"not-a-real-video")
+    clip = LibraryClip(
+        player_id="curry",
+        player_name="Stephen Curry",
+        clip="tiny.mp4",
+        shot_id="tiny",
+        source_type="phone",
+        shooting_side="right",
+    )
+    _stub_library_clip_pose(monkeypatch)
+
+    first = process_library_clip(
+        clip,
+        video_path,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    second = process_library_clip(
+        clip,
+        video_path,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+
+    assert first.meta.run_id != second.meta.run_id
+    assert first.meta.labels["player_id"] == "curry"
+    assert first.meta.player_name == "Stephen Curry"
+    assert second.meta.labels["player_id"] == "curry"
+    assert first.shot.base_features["hip_drop"] is not None
+    assert first.shot.upper_features["release_angle"] is not None
+    assert "knee_flexion_curve" in first.shot.base_features
+    assert "wrist_path_timing" in first.shot.upper_features
+
+
+def test_build_library_cli_writes_index_and_prints_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """build_library.py parses args, calls the package, prints the index path."""
+    from hoop_vision.match.build import LibraryClip
+    from hoop_vision.match.build import build_library as package_build_library
+
+    library_root = tmp_path / "library"
+    library_root.mkdir()
+    (library_root / "alpha.mp4").write_bytes(b"clip")
+    manifest = library_root / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "alpha",
+                "player_name": "Alpha shooter",
+                "clip": "alpha.mp4",
+            }
+        ],
+    )
+    processed_root = tmp_path / "processed"
+    catalog_path = tmp_path / "catalog" / "shots.sqlite"
+
+    def build_library_with_fixture_processing(
+        library_root_arg: Path,
+        manifest_path: Path,
+        *,
+        processed_root_arg: Path | None = None,
+        catalog_path_arg: Path | None = None,
+    ) -> Path:
+        def process_clip(clip: LibraryClip):
+            return _save_analyzed_clip_at(
+                processed_root_arg or processed_root,
+                catalog_path_arg or catalog_path,
+                clip.shot_id,
+                clip.player_id,
+                clip.player_name,
+            )
+
+        return package_build_library(
+            library_root_arg,
+            manifest_path,
+            processed_root=processed_root_arg,
+            catalog_path=catalog_path_arg,
+            process_clip=process_clip,
+        )
+
+    cli = _load_build_library_cli()
+    monkeypatch.setattr(
+        cli,
+        "build_library",
+        lambda library_root_arg, manifest_path, *, processed_root=None, catalog_path=None: (
+            build_library_with_fixture_processing(
+                library_root_arg,
+                manifest_path,
+                processed_root_arg=processed_root,
+                catalog_path_arg=catalog_path,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_library.py",
+            "--library-root",
+            str(library_root),
+            "--manifest",
+            str(manifest),
+            "--processed-root",
+            str(processed_root),
+            "--catalog-path",
+            str(catalog_path),
+        ],
+    )
+
+    cli.main()
+
+    index_path = library_root / "library.json"
+    captured = capsys.readouterr()
+    assert captured.out.strip() == str(index_path)
+    assert index_path.is_file()
+    players = load_library(library_root)
+    assert len(players) == 1
+    assert players[0].player_id == "alpha"
 
 
 def test_build_library_missing_clip_raises(tmp_path: Path) -> None:
