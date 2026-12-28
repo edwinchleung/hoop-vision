@@ -255,6 +255,53 @@ def test_load_catalog_match_pose_prefers_upper_then_base(tmp_path: Path) -> None
     np.testing.assert_array_equal(joints, booker_joints)
 
 
+def _corrupt_pose_npz(processed_root: Path, shot_id: str, run_id: str) -> None:
+    """Replace stored pose with arrays that fail schema validation on load."""
+    record_dir = processed_root / shot_id / run_id
+    pose_path = record_dir / "pose.npz"
+    np.savez(
+        pose_path,
+        keypoints_3d=np.zeros((5, 17, 3), dtype=np.float32),
+        keypoints_2d=np.zeros((3, 17, 2), dtype=np.float32),
+        scores=np.zeros((5, 17), dtype=np.float32),
+        timestamps=np.arange(5, dtype=np.float32),
+    )
+
+
+def test_load_catalog_match_pose_skips_invalid_pose_and_falls_back(tmp_path: Path) -> None:
+    """Broken catalog pose for upper skips to base player when load_shot fails."""
+    processed_root = tmp_path / "processed"
+    catalog_path = tmp_path / "catalog" / "shots.sqlite"
+    booker_record_shot = f"catalog-booker-{uuid4().hex[:8]}"
+    _catalog_labeled_pose(
+        player_id="booker",
+        keypoints_2d=fixture_match_pose_arrays()["keypoints_2d"],
+        shot_id=booker_record_shot,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    booker_shot_id, booker_run_id = latest_catalog_for_player("booker", catalog_path=catalog_path)
+    assert booker_shot_id == booker_record_shot
+    assert booker_run_id is not None
+    _corrupt_pose_npz(processed_root, booker_shot_id, booker_run_id)
+    curry_joints = _library_jumpshot() + 18.0
+    _catalog_labeled_pose(
+        player_id="curry",
+        keypoints_2d=curry_joints,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    loaded = load_catalog_match_pose(
+        "booker",
+        "curry",
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    assert loaded is not None
+    joints, _scores = loaded
+    np.testing.assert_array_equal(joints, curry_joints)
+
+
 def test_load_catalog_match_pose_falls_back_to_base(tmp_path: Path) -> None:
     """Base player pose loads when Upper has no catalog row."""
     processed_root = tmp_path / "processed"
@@ -316,6 +363,41 @@ def test_live_upload_loads_cataloged_match_pose(
         user_joints[:overlap],
     )
     assert not np.array_equal(result.user_frames, result.match_frames)
+
+
+def test_live_upload_keeps_placeholder_when_catalog_pose_invalid(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live uploads succeed with placeholder when cataloged pose cannot be loaded."""
+    processed_root, catalog_path = _live_upload_env(tmp_path, monkeypatch)
+    booker_record_shot = f"catalog-booker-{uuid4().hex[:8]}"
+    _catalog_labeled_pose(
+        player_id="booker",
+        keypoints_2d=fixture_match_pose_arrays()["keypoints_2d"],
+        shot_id=booker_record_shot,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    booker_shot_id, booker_run_id = latest_catalog_for_player("booker", catalog_path=catalog_path)
+    assert booker_shot_id == booker_record_shot
+    assert booker_run_id is not None
+    _corrupt_pose_npz(processed_root, booker_shot_id, booker_run_id)
+    _patch_live_pose_extract(monkeypatch)
+    monkeypatch.setattr("hoop_vision.app.pipeline.match_shot", lambda *_args, **_kw: _match())
+
+    result = process_upload(
+        _clip_bytes(tmp_path / "clip.mp4"),
+        "clip.mp4",
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+        shot_id="live-invalid-catalog-pose",
+    )
+
+    assert result.match.upper_player_id == "booker"
+    assert result.match_pose_placeholder is True
+    assert result.match_keypoints_2d is None
+    assert result.match_scores is None
 
 
 def test_live_upload_keeps_placeholder_without_catalog_pose(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,8 @@ import numpy as np
 from hoop_vision.data.playback import pose_playback_arrays
 from hoop_vision.data.records import list_shots, load_shot
 from hoop_vision.data.schema import DEFAULT_CATALOG_PATH, DEFAULT_PROCESSED_ROOT
+
+_CATALOG_LOAD_ERRORS = (FileNotFoundError, OSError, ValueError, KeyError, json.JSONDecodeError)
 
 
 def latest_catalog_for_player(
@@ -48,7 +51,7 @@ def load_catalog_match_pose(
                 processed_root=root,
                 catalog_path=catalog_path,
             )
-        except FileNotFoundError:
+        except _CATALOG_LOAD_ERRORS:
             continue
         joints, scores, _ = pose_playback_arrays(record)
         return joints, scores
