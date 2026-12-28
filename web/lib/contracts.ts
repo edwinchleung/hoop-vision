@@ -192,6 +192,9 @@ export const LOCK_CLICK_ERROR_HINTS = [
   "click is required",
   "auto lock is unsure",
   "click missed",
+  "click or jersey number is required",
+  "jersey number did not match",
+  "provide a new click or number",
 ] as const;
 
 export function jobNeedsLockClick(error: string | null | undefined): boolean {

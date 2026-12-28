@@ -191,16 +191,16 @@ def _select_seed(
         if jersey_seed is None:
             raise ValueError("jersey number did not match any visible player")
         chosen, seed_frame = jersey_seed
+    elif needs_cue:
+        raise ValueError("click or jersey number is required when multiple players are visible")
     elif ball_seed is not None:
         chosen = ball_seed(click_frame)
-    elif not needs_cue:
+    else:
         occupied = _first_occupied_frame(tracked_frames)
         if occupied is None:
             raise ValueError("detections contain no person boxes")
         seed_frame = occupied
         chosen = _largest_track(tracked_frames[seed_frame])
-    else:
-        raise ValueError("click or jersey number is required when multiple players are visible")
 
     if chosen is None:
         raise ValueError("could not select an initial shooter")
@@ -282,12 +282,12 @@ def _reacquire_track(
         if _conflicts_with_jersey(jersey_reads[index], jersey_number):
             continue
         same_team.append(person)
-    if not same_team:
+    if len(same_team) != 1:
         return None
-    best = max(same_team, key=lambda person: previous_box.iou(person.box))
-    if previous_box.iou(best.box) < REACQUIRE_IOU_MIN:
+    recovered = same_team[0]
+    if previous_box.iou(recovered.box) < REACQUIRE_IOU_MIN:
         return None
-    return best
+    return recovered
 
 
 def _needs_identity_cue(tracked_frames: Sequence[Sequence[TrackedPerson]]) -> bool:

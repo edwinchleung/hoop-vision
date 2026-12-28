@@ -114,7 +114,7 @@ def _tracked_people_from_results(model: object, results: object) -> list[Tracked
             continue
         track_id = _track_id_at_index(track_ids, index)
         if track_id is None:
-            continue
+            track_id = -(index + 1)
         score = float(scores[index]) if index < scores.shape[0] else None
         box = PersonBox(
             x1=float(rows[index, 0]),

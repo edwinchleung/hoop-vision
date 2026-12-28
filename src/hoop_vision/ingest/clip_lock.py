@@ -94,7 +94,7 @@ def lock_clip(
     loaded = detector if detector is not None else load_basketball_detector()
     detections, balls, tracked = _collect_tracks(frames, loaded, source_type)
     team_labels = label_team_colors_clip(frames, tracked)
-    jersey_reads = _collect_jersey_reads(frames, tracked, jersey_number=jersey_number)
+    jersey_reads = _collect_jersey_reads(frames, tracked)
     if source_type == "broadcast":
         track = lock_broadcast_shooter(
             detections,
@@ -192,6 +192,10 @@ def _collect_tracks(
     balls: list[BallBox | None] = []
     if _player_model_can_track(detector):
         tracked = track_players(frames, detector)
+        tracked = [
+            _union_untracked_detections(frame_tracks, detect_people_frame(detector, frame))
+            for frame_tracks, frame in zip(tracked, frames, strict=True)
+        ]
         detections = [[person.box for person in frame] for frame in tracked]
         if source_type == "broadcast":
             balls = [detect_ball_frame(detector, frame) for frame in frames]
@@ -208,11 +212,26 @@ def _collect_tracks(
     return detections, balls, track_people(detections)
 
 
+def _union_untracked_detections(
+    tracked: list[TrackedPerson],
+    detections: list[PersonBox],
+) -> list[TrackedPerson]:
+    """Keep detector boxes the tracker omitted so click and player counts stay complete."""
+    merged = list(tracked)
+    next_temp_id = -1
+    if merged:
+        next_temp_id = min(person.track_id for person in merged) - 1
+    for box in detections:
+        if any(person.box.iou(box) >= 0.5 for person in merged):
+            continue
+        merged.append(TrackedPerson(track_id=next_temp_id, box=box))
+        next_temp_id -= 1
+    return merged
+
+
 def _collect_jersey_reads(
     frames: list[np.ndarray],
     tracked_frames: list[list[TrackedPerson]],
-    *,
-    jersey_number: int | None,
 ) -> list[list[JerseyVote | None]] | None:
     reader = try_load_jersey_reader()
     if reader is None:

@@ -160,6 +160,7 @@ def test_broadcast_lock_and_crop_uses_ball_near_shooter() -> None:
         "broadcast",
         300,
         200,
+        click_xy=(20.0, 40.0),
         detector=detector,
     )
     assert boxes[0].x2 < 150.0

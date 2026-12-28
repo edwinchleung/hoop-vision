@@ -1,12 +1,10 @@
 # Changelog
 
-## Unreleased
-
-Inbox ingest for owned or licensed pre-trimmed jumpshot clips (`scripts/ingest_library.py`). Resume skips accepted hashes only when the stored record still loads, and skips rejected hashes until the content or `PIPELINE_VERSION` changes. Package version and pipeline version are unchanged.
-
 ## 0.5.0 — 2026-12-28
 
-Package version `0.5.0`. Pipeline version `0.5.0`. Shooter lock tracks identity across frames with BoT-SORT or ByteTrack, optional local ReID, jersey reads, team color, and Creator click or jersey cues. Multi-player clips without a click or jersey fail lock; single-player clips still lock without cues. Optional `track.json` fields record jersey, team color, and per-frame identity uncertainty. Visual QA reports `identity_consistency` alongside mean lock IoU.
+Package version `0.5.0`. Pipeline version `0.5.0`. Shooter lock tracks identity across frames with BoT-SORT or ByteTrack, optional local ReID, jersey reads, team color, and Creator click or jersey cues. Multi-player clips without a click or jersey fail lock; single-player clips still lock without cues. Optional `track.json` fields record jersey, team color, identity uncertainty, and ReID/jersey weight hashes. Visual QA reports `identity_consistency` alongside mean lock IoU.
+
+Inbox ingest for owned or licensed pre-trimmed jumpshot clips (`scripts/ingest_library.py`) ships in this release. Resume skips accepted hashes only when the stored record still loads, and skips rejected hashes until the content or `PIPELINE_VERSION` changes.
 
 ## 0.4.0 — 2026-12-28
 

@@ -27,21 +27,26 @@ def _ball(x1: float, y1: float, x2: float, y2: float) -> BallBox:
     return BallBox(x1=x1, y1=y1, x2=x2, y2=y2)
 
 
-def test_ball_near_player_a_picks_a_not_larger_distant_player() -> None:
-    """Ball near A locks A even when B is a larger, distant player."""
-    player_a_f0 = _box(10, 10, 40, 90)
-    player_b_f0 = _box(180, 10, 280, 150)
+def test_two_player_broadcast_without_cue_requires_click_or_jersey() -> None:
+    """Two visible players need a click or jersey even when the ball is near one of them."""
+    player_a = _box(10, 10, 40, 90)
+    player_b = _box(180, 10, 280, 150)
     ball = _ball(22, 70, 32, 80)
-    player_a_f1 = _box(12, 12, 42, 92)
-    player_b_f1 = _box(182, 12, 282, 152)
 
-    track = lock_broadcast_shooter(
-        [[player_a_f0, player_b_f0], [player_a_f1, player_b_f1]],
-        [ball, ball],
-    )
+    with pytest.raises(ValueError, match="click or jersey"):
+        lock_broadcast_shooter([[player_a, player_b]], [ball])
 
-    assert track.boxes[0] == player_a_f0
-    assert track.boxes[1] == player_a_f1
+
+def test_single_player_broadcast_can_seed_from_nearby_ball() -> None:
+    """A single visible ball handler can lock without a click or jersey."""
+    player = _box(10, 10, 40, 90)
+    later = _box(12, 12, 42, 92)
+    ball = _ball(22, 70, 32, 80)
+
+    track = lock_broadcast_shooter([[player], [later]], [ball, ball])
+
+    assert track.boxes[0] == player
+    assert track.boxes[1] == later
     assert track.track_ids == [1, 1]
 
 
@@ -132,6 +137,7 @@ def test_missing_track_id_carries_previous_box() -> None:
     track = lock_broadcast_shooter(
         [[player_a, player_b], [later_b]],
         [ball, ball],
+        click_xy=(20.0, 40.0),
     )
 
     assert track.boxes[0] == player_a
