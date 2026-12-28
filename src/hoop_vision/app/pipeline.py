@@ -16,6 +16,7 @@ from hoop_vision.app.view import (
     overlay_frames,
     placeholder_match_frames,
 )
+from hoop_vision.data.catalog_pose import load_catalog_match_pose
 from hoop_vision.data.paths import resolve_library_root
 from hoop_vision.data.records import save_shot
 from hoop_vision.data.schema import (
@@ -91,6 +92,8 @@ def process_upload(
     if not video_bytes:
         raise ValueError("upload is empty")
     resolved_shot_id = shot_id if shot_id is not None else _shot_id_from_filename(filename)
+    resolved_processed_root = DEFAULT_PROCESSED_ROOT if processed_root is None else processed_root
+    resolved_catalog_path = DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path
     match_pose_placeholder = False
     if fixture_mode():
         pose = fixture_pose_arrays()
@@ -127,13 +130,26 @@ def process_upload(
         model_hashes=model_hashes,
         keypoints_3d_smooth=pose.get("keypoints_3d_smooth"),
         keypoints_2d_smooth=pose.get("keypoints_2d_smooth"),
-        processed_root=DEFAULT_PROCESSED_ROOT if processed_root is None else processed_root,
-        catalog_path=DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path,
+        processed_root=resolved_processed_root,
+        catalog_path=resolved_catalog_path,
     )
     if match is None:
         analyzed = analyze_shot(record, shooting_side=shooting_side)
         library = load_library(resolve_library_root())
         match = match_shot(analyzed.base_features, analyzed.upper_features, library)
+        loaded_pose = load_catalog_match_pose(
+            match.upper_player_id,
+            match.base_player_id,
+            processed_root=resolved_processed_root,
+            catalog_path=resolved_catalog_path,
+        )
+        if loaded_pose is not None:
+            match_joints, match_score_arr = loaded_pose
+            match_pose = {
+                "keypoints_2d": match_joints,
+                "scores": match_score_arr,
+            }
+            match_pose_placeholder = False
         phases = analyzed.phases
         base_features = analyzed.base_features
         upper_features = analyzed.upper_features

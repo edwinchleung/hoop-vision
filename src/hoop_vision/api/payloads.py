@@ -8,18 +8,9 @@ import numpy as np
 
 from hoop_vision.app.pipeline import UploadResult
 from hoop_vision.app.view import quality_warning
+from hoop_vision.data.playback import pose_playback_arrays
 from hoop_vision.data.schema import CatalogRow, ShotMeta, ShotRecord
 from hoop_vision.match.match import CoachingDeltas, MatchResult
-
-
-def pose_playback_arrays(record: ShotRecord) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return 2d keypoints, scores, and timestamps, preferring smoothed 2d when stored."""
-    joints = (
-        record.keypoints_2d_smooth
-        if record.keypoints_2d_smooth is not None
-        else record.keypoints_2d
-    )
-    return joints, record.scores, record.timestamps
 
 
 def ndarray_to_nested_list(array: np.ndarray) -> list[Any]:

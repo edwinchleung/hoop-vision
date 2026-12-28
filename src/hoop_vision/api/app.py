@@ -16,9 +16,10 @@ from hoop_vision.api.payloads import (
 )
 from hoop_vision.api.preview import jpeg_from_shot_record, jpeg_from_video_bytes
 from hoop_vision.app.pipeline import fixture_mode
+from hoop_vision.data.catalog_pose import latest_catalog_for_player
 from hoop_vision.data.export import query_records
 from hoop_vision.data.paths import resolve_data_roots, resolve_library_root
-from hoop_vision.data.records import list_shots, load_shot
+from hoop_vision.data.records import load_shot
 from hoop_vision.data.schema import SOURCE_TYPES
 from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
@@ -208,7 +209,11 @@ def create_app() -> FastAPI:
         match = next((player for player in players if player.player_id == player_id), None)
         if match is None:
             raise HTTPException(status_code=404, detail="player not found")
-        latest_shot_id, latest_run_id = _latest_catalog_for_player(player_id)
+        _processed, catalog_path = resolve_data_roots()
+        latest_shot_id, latest_run_id = latest_catalog_for_player(
+            player_id,
+            catalog_path=catalog_path,
+        )
         return {
             "player_id": match.player_id,
             "player_name": match.player_name,
@@ -230,18 +235,3 @@ def _display_data_root() -> str:
     if env_root:
         return env_root
     return "data"
-
-
-def _latest_catalog_for_player(player_id: str) -> tuple[str | None, str | None]:
-    """Return the newest catalog row whose labels.player_id matches."""
-    _processed, catalog_path = resolve_data_roots()
-    matches = [
-        row
-        for row in list_shots(catalog_path=catalog_path)
-        if row.labels.get("player_id") == player_id
-    ]
-    if not matches:
-        return None, None
-    matches.sort(key=lambda row: row.created_at, reverse=True)
-    newest = matches[0]
-    return newest.shot_id, newest.run_id
