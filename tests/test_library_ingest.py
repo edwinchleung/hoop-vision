@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -239,6 +240,69 @@ def test_ingest_skips_rejected_clip_on_second_run(tmp_path: Path) -> None:
     assert second.rejected == 0
     assert second.skipped == 1
     assert process_clip.calls == []
+
+
+def test_ingest_deleted_accepted_record_does_not_abort(tmp_path: Path) -> None:
+    """A missing accepted processed record does not abort; remaining clips rebuild library.json."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="alpha",
+        clip_stem="gone",
+        sidecar=_valid_sidecar(player_id="alpha") | {"player_name": "Alpha"},
+        video_bytes=b"gone-clip",
+    )
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="beta",
+        clip_stem="kept",
+        sidecar=_valid_sidecar(player_id="beta") | {"player_name": "Beta"},
+        video_bytes=b"kept-clip",
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+    first = ingest_inbox(process_clip=process_clip, **roots)
+    gone = next(clip for clip in first.clips if clip.clip_stem == "gone")
+    shutil.rmtree(roots["processed_root"] / gone.shot_id / gone.run_id)
+    (roots["inbox_root"] / "alpha" / "gone.mp4").unlink()
+    (roots["inbox_root"] / "alpha" / "gone.json").unlink()
+
+    second = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert second.report_path.is_file()
+    assert second.library_index_path == roots["library_root"] / "library.json"
+    players = load_library(roots["library_root"])
+    assert [player.player_id for player in players] == ["beta"]
+    payload = json.loads(second.report_path.read_text(encoding="utf-8"))
+    assert payload["skipped"] == 1
+    assert payload["accepted"] == 0
+    assert {item["clip_stem"] for item in payload["clips"]} == {"kept"}
+
+
+def test_ingest_reprocesses_accepted_clip_when_record_missing(tmp_path: Path) -> None:
+    """Skip-by-hash does not apply when the accepted processed record cannot be loaded."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="curry",
+        clip_stem="catch-and-shoot",
+        sidecar=_valid_sidecar(),
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+    first = ingest_inbox(process_clip=process_clip, **roots)
+    accepted = first.clips[0]
+    shutil.rmtree(roots["processed_root"] / accepted.shot_id / accepted.run_id)
+
+    second = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert process_clip.calls == ["catch-and-shoot", "catch-and-shoot"]
+    assert second.accepted == 1
+    assert second.skipped == 0
+    assert second.report_path.is_file()
+    assert load_library(roots["library_root"])[0].player_id == "curry"
 
 
 def test_ingest_failed_clip_does_not_abort_batch(tmp_path: Path) -> None:

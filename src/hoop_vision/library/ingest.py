@@ -84,7 +84,15 @@ def ingest_inbox(
     )
     outcomes: list[ClipOutcome] = []
     for clip in scan_inbox(inbox):
-        outcomes.append(_ingest_one_clip(clip, ledger=ledger, processor=processor))
+        outcomes.append(
+            _ingest_one_clip(
+                clip,
+                ledger=ledger,
+                processor=processor,
+                processed_root=processed_dir,
+                catalog_path=catalog_file,
+            )
+        )
     library_index = _rebuild_library(
         library,
         ledger,
@@ -100,10 +108,14 @@ def _ingest_one_clip(
     *,
     ledger: IngestLedger,
     processor: InboxProcessClip,
+    processed_root: Path,
+    catalog_path: Path,
 ) -> ClipOutcome:
     content_hash = _clip_content_hash(clip.video_path, clip.sidecar_path)
     skipped = ledger.skip_entry(content_hash, PIPELINE_VERSION)
-    if skipped is not None:
+    if skipped is not None and _skip_is_valid(
+        skipped, processed_root=processed_root, catalog_path=catalog_path
+    ):
         return ClipOutcome(
             player_id=clip.player_id,
             clip_stem=clip.clip_stem,
@@ -210,19 +222,50 @@ def _rebuild_library(
 ) -> Path | None:
     records: list[ShotRecord] = []
     for entry in ledger.accepted_for(PIPELINE_VERSION):
-        if not entry.shot_id or not entry.run_id:
-            continue
-        records.append(
-            load_shot(
-                entry.shot_id,
-                entry.run_id,
-                processed_root=processed_root,
-                catalog_path=catalog_path,
-            )
+        record = _load_accepted_record(
+            entry, processed_root=processed_root, catalog_path=catalog_path
         )
+        if record is not None:
+            records.append(record)
     if not records:
         return None
     return build_library_from_records(library_root, records)
+
+
+def _skip_is_valid(
+    entry: LedgerEntry,
+    *,
+    processed_root: Path,
+    catalog_path: Path,
+) -> bool:
+    if entry.status != "accepted":
+        return True
+    return (
+        _load_accepted_record(
+            entry, processed_root=processed_root, catalog_path=catalog_path
+        )
+        is not None
+    )
+
+
+def _load_accepted_record(
+    entry: LedgerEntry,
+    *,
+    processed_root: Path,
+    catalog_path: Path,
+) -> ShotRecord | None:
+    """Load an accepted ledger shot, or None when ids are missing or load_shot fails."""
+    if not entry.shot_id or not entry.run_id:
+        return None
+    try:
+        return load_shot(
+            entry.shot_id,
+            entry.run_id,
+            processed_root=processed_root,
+            catalog_path=catalog_path,
+        )
+    except Exception:
+        return None
 
 
 def _write_report(
