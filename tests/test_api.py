@@ -116,6 +116,28 @@ def test_reprocess_creates_new_run_id(client: TestClient) -> None:
     assert first_body["result"]["run_id"] != second_body["result"]["run_id"]
 
 
+def test_list_shots_filters_by_quality_flag(client: TestClient) -> None:
+    """GET /shots?quality_flag= keeps rows containing that flag."""
+    upload = client.post(
+        "/uploads",
+        files={"file": ("flagged.mp4", b"fixture-bytes", "video/mp4")},
+    )
+    finished = _poll_upload(client, upload.json()["job_id"])
+    assert finished["status"] == "succeeded"
+    shot_id = finished["result"]["shot_id"]
+    flags = finished["result"]["quality_flags"]
+    assert flags
+
+    match = client.get("/shots", params={"quality_flag": flags[0]})
+    assert match.status_code == 200
+    matched_ids = {row["shot_id"] for row in match.json()["shots"]}
+    assert shot_id in matched_ids
+
+    miss = client.get("/shots", params={"quality_flag": "flag_never_present"})
+    assert miss.status_code == 200
+    assert shot_id not in {row["shot_id"] for row in miss.json()["shots"]}
+
+
 def test_list_shots_includes_fixture_upload(client: TestClient) -> None:
     """GET /shots lists a completed fixture upload."""
     upload = client.post(

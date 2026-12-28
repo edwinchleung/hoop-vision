@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CatalogListSchema,
+  CatalogRowSchema,
   FIXTURE_UPLOAD_RESULT,
+  LibraryListSchema,
+  LibraryPlayerDetailSchema,
+  PosePayloadSchema,
+  ShotDetailSchema,
   StatusSchema,
   UploadResultSchema,
 } from "@/lib/contracts";
@@ -28,6 +34,86 @@ describe("StatusSchema", () => {
       library: false,
     });
     expect(result.success).toBe(true);
+  });
+});
+
+const FIXTURE_CATALOG_ROW = {
+  shot_id: "clip",
+  run_id: "run-fixture",
+  schema_version: 1,
+  pipeline_version: "0.2.0",
+  source_type: "phone",
+  player_name: null,
+  fps: 30,
+  frame_count: 8,
+  quality_flags: ["cropped_body"],
+  labels: { camera_view: "sideline" },
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+describe("catalog and library schemas", () => {
+  it("accepts fixture-like catalog, shot, pose, and library payloads", () => {
+    expect(CatalogRowSchema.safeParse(FIXTURE_CATALOG_ROW).success).toBe(true);
+    expect(
+      CatalogListSchema.safeParse({ shots: [FIXTURE_CATALOG_ROW] }).success,
+    ).toBe(true);
+    expect(
+      ShotDetailSchema.safeParse({
+        ...FIXTURE_CATALOG_ROW,
+        git_sha: "abc123",
+        git_dirty: false,
+        camera_notes: null,
+        model_ids: { pose: "rtmw" },
+        model_hashes: { pose: "hash" },
+        phases: { dip: 1, set: 3, release: 5 },
+        base_features: { hip_drop: 0.1 },
+        upper_features: { release_angle: 44 },
+        match: FIXTURE_UPLOAD_RESULT.match,
+      }).success,
+    ).toBe(true);
+    expect(
+      PosePayloadSchema.safeParse({
+        shot_id: "clip",
+        run_id: "run-fixture",
+        fps: 30,
+        keypoints_2d: FIXTURE_UPLOAD_RESULT.keypoints_2d,
+        scores: FIXTURE_UPLOAD_RESULT.scores,
+        timestamps: FIXTURE_UPLOAD_RESULT.timestamps,
+      }).success,
+    ).toBe(true);
+    expect(
+      LibraryListSchema.safeParse({
+        players: [{ player_id: "curry", player_name: "Stephen Curry" }],
+        missing: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      LibraryPlayerDetailSchema.safeParse({
+        player_id: "curry",
+        player_name: "Stephen Curry",
+        base_features: { hip_drop: 0.1 },
+        upper_features: { release_angle: 45 },
+        latest_shot_id: "clip",
+        latest_run_id: "run-fixture",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects catalog rows missing ids", () => {
+    expect(
+      CatalogRowSchema.safeParse({ ...FIXTURE_CATALOG_ROW, shot_id: "" })
+        .success,
+    ).toBe(false);
+    expect(
+      LibraryPlayerDetailSchema.safeParse({
+        player_id: "",
+        player_name: "x",
+        base_features: {},
+        upper_features: {},
+        latest_shot_id: null,
+        latest_run_id: null,
+      }).success,
+    ).toBe(false);
   });
 });
 

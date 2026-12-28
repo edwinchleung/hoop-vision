@@ -12,7 +12,8 @@ import {
 
 const CANVAS_SIZE = 280;
 
-type PosePlaybackProps = {
+type PosePlaybackDualProps = {
+  variant?: "dual";
   keypoints: Keypoints2D;
   scores: number[][];
   fps: number;
@@ -22,15 +23,22 @@ type PosePlaybackProps = {
   matchScores: number[][] | null;
 };
 
-export function PosePlayback({
-  keypoints,
-  scores,
-  fps,
-  matchPosePlaceholder,
-  matchLabel,
-  matchKeypoints,
-  matchScores,
-}: PosePlaybackProps) {
+type PosePlaybackSingleProps = {
+  variant: "single";
+  keypoints: Keypoints2D;
+  scores: number[][];
+  fps: number;
+};
+
+type PosePlaybackProps = PosePlaybackDualProps | PosePlaybackSingleProps;
+
+export function PosePlayback(props: PosePlaybackProps) {
+  const { keypoints, scores, fps } = props;
+  const single = props.variant === "single";
+  const matchPosePlaceholder = single ? true : props.matchPosePlaceholder;
+  const matchLabel = single ? "" : props.matchLabel;
+  const matchKeypoints = single ? null : props.matchKeypoints;
+  const matchScores = single ? null : props.matchScores;
   const frameCount = keypoints.length;
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -38,11 +46,9 @@ export function PosePlayback({
   const matchCanvasRef = useRef<HTMLCanvasElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
 
-  const drawMatchPose = canDrawMatchPose(
-    matchPosePlaceholder,
-    matchKeypoints,
-    matchScores,
-  );
+  const drawMatchPose =
+    !single &&
+    canDrawMatchPose(matchPosePlaceholder, matchKeypoints, matchScores);
 
   const fittedUser = useMemo(
     () => fitKeypointsToCanvas(keypoints, CANVAS_SIZE),
@@ -140,33 +146,42 @@ export function PosePlayback({
     <section
       ref={sectionRef}
       tabIndex={0}
-      aria-label="Dual pose playback"
+      aria-label={single ? "Pose playback" : "Dual pose playback"}
       className="rounded-xl border border-court-line/25 bg-court-wood/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-court-accent"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-court-cream">Dual playback</h3>
+        <h3 className="text-sm font-semibold text-court-cream">
+          {single ? "Playback" : "Dual playback"}
+        </h3>
         <p className="text-xs text-court-muted">
           Space play/pause · ←/→ scrub
         </p>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <PlaybackPane label="You" canvasRef={userCanvasRef} />
-        {drawMatchPose ? (
-          <PlaybackPane label={matchLabel} canvasRef={matchCanvasRef} />
-        ) : (
-          <div
-            className="flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-court-line/35 bg-court-floor/80 p-4 text-center"
-            aria-label="Match pose unavailable"
-          >
-            <p className="text-sm font-medium text-court-cream">
-              Match pose unavailable
-            </p>
-            <p className="mt-1 text-xs text-court-muted">
-              Library match skeleton loads in a later release.
-            </p>
-          </div>
+      <div
+        className={cn(
+          "mt-4 grid gap-4",
+          single ? "grid-cols-1 justify-items-center" : "sm:grid-cols-2",
         )}
+      >
+        <PlaybackPane label={single ? "Shot" : "You"} canvasRef={userCanvasRef} />
+        {!single ? (
+          drawMatchPose ? (
+            <PlaybackPane label={matchLabel} canvasRef={matchCanvasRef} />
+          ) : (
+            <div
+              className="flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-court-line/35 bg-court-floor/80 p-4 text-center"
+              aria-label="Match pose unavailable"
+            >
+              <p className="text-sm font-medium text-court-cream">
+                Match pose unavailable
+              </p>
+              <p className="mt-1 text-xs text-court-muted">
+                Library match skeleton loads in a later release.
+              </p>
+            </div>
+          )
+        ) : null}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">

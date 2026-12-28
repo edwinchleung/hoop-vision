@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+const poseFrameSchema = z.array(z.array(z.tuple([z.number(), z.number()])));
+const scoreFrameSchema = z.array(z.array(z.number()));
+
 export const StatusSchema = z.object({
   fixture: z.boolean(),
   device: z.string(),
@@ -16,6 +19,79 @@ export const StatusSchema = z.object({
 });
 
 export type StatusPayload = z.infer<typeof StatusSchema>;
+
+export const CatalogRowSchema = z.object({
+  shot_id: z.string().min(1),
+  run_id: z.string().min(1),
+  schema_version: z.number(),
+  pipeline_version: z.string(),
+  source_type: z.string(),
+  player_name: z.string().nullable(),
+  fps: z.number(),
+  frame_count: z.number(),
+  quality_flags: z.array(z.string()),
+  labels: z.record(z.string(), z.string()),
+  created_at: z.string(),
+});
+
+export type CatalogRow = z.infer<typeof CatalogRowSchema>;
+
+export const CatalogListSchema = z.object({
+  shots: z.array(CatalogRowSchema),
+});
+
+const featureMapSchema = z.record(
+  z.string(),
+  z.union([z.number(), z.string(), z.boolean()]),
+);
+
+export const ShotDetailSchema = CatalogRowSchema.extend({
+  git_sha: z.string(),
+  git_dirty: z.boolean(),
+  camera_notes: z.string().nullable(),
+  model_ids: z.record(z.string(), z.string()),
+  model_hashes: z.record(z.string(), z.string()),
+  phases: z.record(z.string(), z.number()),
+  base_features: featureMapSchema,
+  upper_features: featureMapSchema,
+  match: z.record(z.string(), z.unknown()),
+});
+
+export type ShotDetail = z.infer<typeof ShotDetailSchema>;
+
+export const PosePayloadSchema = z.object({
+  shot_id: z.string().min(1),
+  run_id: z.string().min(1),
+  fps: z.number(),
+  keypoints_2d: poseFrameSchema,
+  scores: scoreFrameSchema,
+  timestamps: z.array(z.number()),
+});
+
+export type PosePayload = z.infer<typeof PosePayloadSchema>;
+
+export const LibraryPlayerSummarySchema = z.object({
+  player_id: z.string().min(1),
+  player_name: z.string(),
+});
+
+export const LibraryListSchema = z.object({
+  players: z.array(LibraryPlayerSummarySchema),
+  missing: z.boolean(),
+});
+
+export type LibraryList = z.infer<typeof LibraryListSchema>;
+
+export const LibraryPlayerDetailSchema = z.object({
+  player_id: z.string().min(1),
+  player_name: z.string(),
+  base_features: featureMapSchema,
+  upper_features: featureMapSchema,
+  latest_shot_id: z.string().nullable(),
+  latest_run_id: z.string().nullable(),
+});
+
+export type LibraryPlayerDetail = z.infer<typeof LibraryPlayerDetailSchema>;
 
 export const JobStageSchema = z.enum([
   "upload",
@@ -58,9 +134,6 @@ export const MatchResultSchema = z.object({
 });
 
 export type MatchResult = z.infer<typeof MatchResultSchema>;
-
-const poseFrameSchema = z.array(z.array(z.tuple([z.number(), z.number()])));
-const scoreFrameSchema = z.array(z.array(z.number()));
 
 export const UploadResultSchema = z.object({
   shot_id: z.string(),

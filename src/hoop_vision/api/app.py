@@ -16,6 +16,7 @@ from hoop_vision.api.payloads import (
 )
 from hoop_vision.api.preview import jpeg_from_shot_record, jpeg_from_video_bytes
 from hoop_vision.app.pipeline import fixture_mode
+from hoop_vision.data.export import query_records
 from hoop_vision.data.paths import resolve_data_roots, resolve_library_root
 from hoop_vision.data.records import list_shots, load_shot
 from hoop_vision.data.schema import SOURCE_TYPES
@@ -108,15 +109,26 @@ def create_app() -> FastAPI:
         shot_id: str | None = None,
         player_name: str | None = None,
         source_type: str | None = None,
+        quality_flag: str | None = None,
     ) -> dict[str, object]:
         """List catalog rows with optional filters."""
         _processed, catalog_path = resolve_data_roots()
-        rows = list_shots(
-            shot_id=shot_id,
-            player_name=player_name,
-            source_type=source_type,
-            catalog_path=catalog_path,
-        )
+        if quality_flag is not None:
+            rows = query_records(
+                player_name=player_name,
+                source_type=source_type,
+                require_quality_flags=[quality_flag],
+                catalog_path=catalog_path,
+            )
+            if shot_id is not None:
+                rows = [row for row in rows if row.shot_id == shot_id]
+        else:
+            rows = list_shots(
+                shot_id=shot_id,
+                player_name=player_name,
+                source_type=source_type,
+                catalog_path=catalog_path,
+            )
         return {"shots": [catalog_row_payload(row) for row in rows]}
 
     @app.get("/shots/{shot_id}/{run_id}")
