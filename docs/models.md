@@ -15,6 +15,14 @@ Broadcast shooter lock uses basketball-tuned detectors:
 
 COCO `sports ball` is not the ball model. Use `basketball-ball.pt`.
 
+### Shooter lock by source
+
+Phone clips run the player detector only (`detect_people_frame`); the ball model is not inferred per frame. Broadcast shooter lock runs both player and ball detectors on every frame.
+
+`load_basketball_detector` still requires both weight files on disk even when a run only locks phone clips.
+
+A library manifest build loads the detector bundle and RTMW3D-X once and reuses those instances for every clip.
+
 ## Pose weights
 
 Pose extraction uses RTMW3D-X only inside the T8 shooter crop:

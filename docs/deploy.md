@@ -77,6 +77,8 @@ docker compose -f compose.app.yml exec app python scripts/build_library.py
 
 That reads `/data/library/manifest.json`, writes `/data/library/library.json`, and catalogs clips under `/data/processed` and `/data/catalog/shots.sqlite`. Override roots with `--library-root`, `--processed-root`, or `--catalog-path` when needed.
 
+A full manifest run loads the player detector and pose model once, reuses them for each clip, and skips ball inference on phone clips (broadcast clips still use the ball model during lock). See `docs/models.md`.
+
 If a host has no NVIDIA runtime, the GPU compose file will not start the container with a GPU. Use a CUDA-capable machine, or wait for cloud deploy.
 
 ## Cloud

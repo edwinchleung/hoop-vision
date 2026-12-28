@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 — Unreleased
+
+Pipeline version `0.2.2`. Library builder honors `HOOP_DATA_ROOT` for library, processed, and catalog paths. Clip pose and detector weight hashes live in shared helpers. Library builds load the player detector and RTMW3D-X once per run, reuse them for every manifest clip, and skip ball inference on phone clips. Docker images no longer copy nested weight trees; dependency layers cache before source copy; local GPU `start` does not always rebuild the image.
+
 ## 0.2.1 — Unreleased
 
 Pipeline version `0.2.1`. Basketball detectors keep player/ball classes only and merge stacked partial-body player boxes. `scripts/build_library.py` processes a clip manifest into `library.json` and honors `HOOP_DATA_ROOT` for library, processed, and catalog paths.
