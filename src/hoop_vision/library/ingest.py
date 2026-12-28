@@ -241,9 +241,7 @@ def _skip_is_valid(
     if entry.status != "accepted":
         return True
     return (
-        _load_accepted_record(
-            entry, processed_root=processed_root, catalog_path=catalog_path
-        )
+        _load_accepted_record(entry, processed_root=processed_root, catalog_path=catalog_path)
         is not None
     )
 
