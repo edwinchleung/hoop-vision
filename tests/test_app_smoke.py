@@ -336,8 +336,8 @@ def test_live_upload_locks_crops_and_stamps_models(
     pose_frames = {"index": 0}
     library_pose = _library_jumpshot()
 
-    def fake_detect(_detector: object, _frame: np.ndarray) -> tuple[list[PersonBox], None]:
-        return [PersonBox(x1=100.0, y1=50.0, x2=180.0, y2=190.0, score=0.95)], None
+    def fake_detect_people(_detector: object, _frame: np.ndarray) -> list[PersonBox]:
+        return [PersonBox(x1=100.0, y1=50.0, x2=180.0, y2=190.0, score=0.95)]
 
     def fake_estimate(
         _model: object, crop_bgr: np.ndarray
@@ -357,7 +357,7 @@ def test_live_upload_locks_crops_and_stamps_models(
     monkeypatch.setattr(
         "hoop_vision.ingest.clip_lock.load_basketball_detector", lambda *_a, **_k: object()
     )
-    monkeypatch.setattr("hoop_vision.ingest.clip_lock.detect_frame", fake_detect)
+    monkeypatch.setattr("hoop_vision.ingest.clip_lock.detect_people_frame", fake_detect_people)
     monkeypatch.setattr("hoop_vision.pose.clip.load_rtmw3d", lambda *_a, **_k: object())
     monkeypatch.setattr("hoop_vision.pose.clip.estimate_crop_pose", fake_estimate)
 

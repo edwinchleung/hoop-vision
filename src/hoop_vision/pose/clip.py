@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from hoop_vision.ingest.clip_lock import lock_and_crop_frames
+from hoop_vision.ingest.detect import BasketballDetector
 from hoop_vision.pose.extract import (
     estimate_crop_pose,
     extract_pose_in_roi,
@@ -24,12 +25,21 @@ def extract_clip_pose(
     source_type: str,
     *,
     click_xy: tuple[float, float] | None = None,
+    detector: BasketballDetector | None = None,
+    pose_model: object | None = None,
 ) -> tuple[dict[str, np.ndarray], float, tuple[str, ...]]:
     """Lock the shooter, extract RTMW3D pose, smooth joints, and score quality."""
     frames, fps = read_video_frames(video_path)
     height, width = frames[0].shape[:2]
-    crop_boxes = lock_and_crop_frames(frames, source_type, width, height, click_xy=click_xy)
-    model = load_rtmw3d()
+    crop_boxes = lock_and_crop_frames(
+        frames,
+        source_type,
+        width,
+        height,
+        click_xy=click_xy,
+        detector=detector,
+    )
+    model = pose_model if pose_model is not None else load_rtmw3d()
 
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return estimate_crop_pose(model, crop_bgr)

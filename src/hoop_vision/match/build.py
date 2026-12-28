@@ -14,10 +14,14 @@ from hoop_vision.data.schema import (
     ShotRecord,
     parse_source_type,
 )
-from hoop_vision.ingest.detect import model_weight_hashes
+from hoop_vision.ingest.detect import (
+    BasketballDetector,
+    load_basketball_detector,
+    model_weight_hashes,
+)
 from hoop_vision.match.library import build_library_from_records
 from hoop_vision.pose.clip import extract_clip_pose
-from hoop_vision.pose.extract import POSE_MODEL_ID
+from hoop_vision.pose.extract import POSE_MODEL_ID, load_rtmw3d
 from hoop_vision.shot.features import analyze_shot, write_shot_features
 
 LIBRARY_DETECTOR_ID = "basketball-players"
@@ -82,13 +86,20 @@ def process_library_clip(
     *,
     processed_root: Path | None = None,
     catalog_path: Path | None = None,
+    detector: BasketballDetector | None = None,
+    pose_model: object | None = None,
 ) -> ShotRecord:
     """Lock, pose, catalog, and analyze one library clip."""
     processed_dir, catalog_file = resolve_builder_roots(
         processed_root=processed_root,
         catalog_path=catalog_path,
     )
-    pose, fps, flags = extract_clip_pose(video_path, clip.source_type)
+    pose, fps, flags = extract_clip_pose(
+        video_path,
+        clip.source_type,
+        detector=detector,
+        pose_model=pose_model,
+    )
     record = save_shot(
         clip.shot_id,
         pose["keypoints_3d"],
@@ -136,12 +147,17 @@ def _default_processor(
     processed_root: Path | None,
     catalog_path: Path | None,
 ) -> ProcessClip:
+    detector = load_basketball_detector()
+    pose_model = load_rtmw3d()
+
     def process_clip(clip: LibraryClip) -> ShotRecord:
         return process_library_clip(
             clip,
             library_root / clip.clip,
             processed_root=processed_root,
             catalog_path=catalog_path,
+            detector=detector,
+            pose_model=pose_model,
         )
 
     return process_clip

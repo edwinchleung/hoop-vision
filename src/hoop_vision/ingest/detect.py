@@ -95,11 +95,8 @@ def load_basketball_detector(model_root: str | Path | None = None) -> Basketball
     )
 
 
-def detect_frame(
-    detector: BasketballDetector,
-    frame_bgr: np.ndarray,
-) -> tuple[list[PersonBox], BallBox | None]:
-    """Detect people and the ball on one BGR frame using already loaded local models."""
+def detect_people_frame(detector: BasketballDetector, frame_bgr: np.ndarray) -> list[PersonBox]:
+    """Detect people on one BGR frame without running the ball model."""
     people = [
         PersonBox(
             x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score
@@ -107,13 +104,22 @@ def detect_frame(
         for row, score, class_name in _predict_boxes(detector.player_model, frame_bgr)
         if _keep_class(detector.player_model, class_name, PLAYER_CLASS_NAMES)
     ]
+    return _merge_player_boxes(people)
+
+
+def detect_frame(
+    detector: BasketballDetector,
+    frame_bgr: np.ndarray,
+) -> tuple[list[PersonBox], BallBox | None]:
+    """Detect people and the ball on one BGR frame using already loaded local models."""
+    people = detect_people_frame(detector, frame_bgr)
     balls = [
         BallBox(x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score)
         for row, score, class_name in _predict_boxes(detector.ball_model, frame_bgr)
         if _keep_class(detector.ball_model, class_name, BALL_CLASS_NAMES)
     ]
     ball = max(balls, key=lambda item: item.score or 0.0) if balls else None
-    return _merge_player_boxes(people), ball
+    return people, ball
 
 
 def _require_weights(path: Path) -> None:
