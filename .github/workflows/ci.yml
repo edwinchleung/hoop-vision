@@ -29,6 +29,9 @@ jobs:
       - name: Pytest
         run: uv run pytest
 
+      - name: Synthetic QA
+        run: uv run python scripts/run_qa.py
+
   web-test:
     runs-on: ubuntu-latest
     steps:

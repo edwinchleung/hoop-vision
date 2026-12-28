@@ -7,7 +7,7 @@ Harness entrypoints (thin CLIs over `src/hoop_vision/harness/`):
 | Command | Role |
 |---------|------|
 | `uv run python scripts/doctor.py` | Environment report |
-| `uv run python scripts/verify.py` | CI-parity plus local agent gates |
+| `uv run python scripts/verify.py` | CI-parity plus local agent gates. `--skip-e2e` skips Playwright; `--live` runs live eval when doctor is ready; `--docker` also runs the CPU compose test image |
 | `uv run python scripts/run_qa.py` | Synthetic visual QA (agent-readable) |
 | `uv run python scripts/run_live_eval.py` | Optional local live eval |
 
@@ -17,7 +17,7 @@ Read JSON reports under `artifacts/`. Do not scrape terminal color for the verdi
 
 1. `uv run python scripts/doctor.py` — confirm CPU verify can run; note whether live eval is ready.
 2. Change code in `src/hoop_vision/`, `web/`, tests, or docs as the task requires.
-3. `uv run python scripts/verify.py` — must pass before claiming done.
+3. `uv run python scripts/verify.py` — must pass before claiming done. Use `--skip-e2e` to skip Playwright, `--live` to run live eval when doctor is ready, and `--docker` to also run the CPU compose test image.
 4. Optional: `uv run python scripts/run_live_eval.py` when doctor reports live eval ready.
 5. Commit guards: never stage videos, weights, `.npz` dumps, secrets, populated catalogs, or `data/library/library.json`. Leave unrelated dirty files unstaged.
 
