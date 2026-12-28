@@ -78,7 +78,10 @@ def parse_click_xy(
         return None
     if click_x is None or click_y is None:
         raise LockCueError("click_x and click_y must be provided together")
-    return (float(click_x), float(click_y))
+    try:
+        return (float(click_x), float(click_y))
+    except (TypeError, ValueError) as exc:
+        raise LockCueError("click_x and click_y must be numbers") from exc
 
 
 def parse_team_color(value: object | None) -> str | None:

@@ -26,6 +26,7 @@ from hoop_vision.data.schema import (
     ShotFeatures,
     ShotRecord,
 )
+from hoop_vision.ingest.clip_lock import ShooterLockSnapshot, save_shooter_lock_snapshot
 from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
     PLAYERS_WEIGHTS_NAME,
@@ -34,7 +35,6 @@ from hoop_vision.ingest.detect import (
 )
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.match.match import MatchResult, match_shot
-from hoop_vision.ingest.clip_lock import ShooterLockSnapshot, save_shooter_lock_snapshot
 from hoop_vision.pose.clip import extract_clip_pose
 from hoop_vision.pose.extract import POSE_MODEL_ID, pose_weights_path
 from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS

@@ -14,6 +14,7 @@ from hoop_vision.data.schema import (
     ShotRecord,
     parse_source_type,
 )
+from hoop_vision.ingest.clip_lock import save_shooter_lock_snapshot
 from hoop_vision.ingest.cues import LockCueError, optional_lock_cues_from_mapping
 from hoop_vision.ingest.detect import (
     BasketballDetector,
@@ -21,7 +22,6 @@ from hoop_vision.ingest.detect import (
     model_weight_hashes,
 )
 from hoop_vision.match.library import build_library_from_records
-from hoop_vision.ingest.clip_lock import save_shooter_lock_snapshot
 from hoop_vision.pose.clip import extract_clip_pose
 from hoop_vision.pose.extract import POSE_MODEL_ID, load_rtmw3d
 from hoop_vision.shot.features import analyze_shot, write_shot_features

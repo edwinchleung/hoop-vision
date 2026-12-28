@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 
 
 def test_parse_sidecar_optional_lock_cues(tmp_path: Path) -> None:
-    from hoop_vision.library.sidecar import SidecarError, load_inbox_sidecar
+    from hoop_vision.library.sidecar import load_inbox_sidecar
 
     path = tmp_path / "clip.json"
     path.write_text(
@@ -33,6 +33,30 @@ def test_parse_sidecar_optional_lock_cues(tmp_path: Path) -> None:
     assert sidecar.lock_cues.jersey_number == 30
     assert sidecar.lock_cues.click_frame == 2
     assert sidecar.lock_cues.team_color == "home"
+
+
+def test_parse_sidecar_rejects_non_numeric_click(tmp_path: Path) -> None:
+    from hoop_vision.library.sidecar import SidecarError, load_inbox_sidecar
+
+    path = tmp_path / "clip.json"
+    path.write_text(
+        """
+{
+  "player_id": "curry",
+  "player_name": "Stephen Curry",
+  "source_type": "phone",
+  "shooting_side": "right",
+  "license": "test",
+  "source_url": "https://example.com",
+  "click_x": "left",
+  "click_y": 20
+}
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SidecarError, match="click_x"):
+        load_inbox_sidecar(path, folder_player_id="curry")
 
 
 def test_parse_sidecar_rejects_bad_jersey(tmp_path: Path) -> None:

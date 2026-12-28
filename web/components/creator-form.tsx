@@ -349,6 +349,10 @@ export function CreatorForm() {
               onFrameIndexChange={(nextFrame) => {
                 setPreviewFrame(nextFrame);
                 setClick(null);
+                setPreview((current) => {
+                  resetPreviewUrl(current);
+                  return { status: "loading" };
+                });
               }}
               needsClickHint={lockClickRequired}
             />
