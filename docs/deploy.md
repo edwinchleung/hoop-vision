@@ -45,10 +45,10 @@ Copy-Item .env.example .env
 .\scripts\deploy_local.ps1 stop
 ```
 
-`start` builds the GPU image and runs the container in the background. Equivalent Compose commands:
+`start` reuses the existing GPU image (Compose builds only if the image is missing), mounts `./src` for local source edits, and runs the container in the background. Rebuild after dependency or Dockerfile changes with `docker compose -f compose.app.yml build` or `up --build`. Equivalent Compose commands:
 
 ```bash
-docker compose -f compose.app.yml up --build -d
+docker compose -f compose.app.yml up -d
 docker compose -f compose.app.yml ps
 docker compose -f compose.app.yml down
 ```

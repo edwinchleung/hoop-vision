@@ -13,6 +13,8 @@ artifacts
 data/raw/**
 data/processed/**
 data/library/**
+data/models/**
+data/models/
 data/catalog/*.sqlite
 *.mp4
 *.avi
@@ -23,5 +25,9 @@ data/catalog/*.sqlite
 *.pth
 *.onnx
 *.task
+**/*.pt
+**/*.pth
+**/*.onnx
+**/*.task
 *.npy
 *.npz

@@ -38,10 +38,10 @@ uv run ruff format --check
 uv run python scripts/run_qa.py
 uv run streamlit run src/hoop_vision/app/main.py
 docker compose -f compose.test.yml run --rm test
-docker compose -f compose.app.yml up --build -d
+docker compose -f compose.app.yml up -d
 ```
 
-Docker compose test/app and Playwright UI checks are wired. CPU CI runs `uv sync`, Ruff, and pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
+Docker compose test/app and Playwright UI checks are wired. Local GPU start reuses the image and mounts `./src`; run `docker compose -f compose.app.yml build` after dependency or Dockerfile changes. CPU CI runs `uv sync`, Ruff, and pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
 
 ## Data contracts
 

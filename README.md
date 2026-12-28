@@ -47,5 +47,7 @@ docker compose -f compose.test.yml run --rm test
 GPU app:
 
 ```bash
-docker compose -f compose.app.yml up --build -d
+docker compose -f compose.app.yml up -d
 ```
+
+Compose reuses the existing GPU image, mounts `./src` for local iteration, and builds only when the image is missing. Run `docker compose -f compose.app.yml build` (or `up --build`) after dependency or Dockerfile changes.

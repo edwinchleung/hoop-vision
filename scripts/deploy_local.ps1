@@ -10,7 +10,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 
 switch ($Command) {
     "start" {
-        docker compose -f compose.app.yml up --build -d
+        docker compose -f compose.app.yml up -d
     }
     "stop" {
         docker compose -f compose.app.yml down

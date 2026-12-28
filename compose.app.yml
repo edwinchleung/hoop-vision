@@ -17,6 +17,7 @@ services:
     ports:
       - "${HOOP_PORT:-8501}:${HOOP_PORT:-8501}"
     volumes:
+      - ./src:/app/src
       - ./data:/data
       - ./data/models:/models
     healthcheck:
