@@ -1,15 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --court-floor: #0f0c09;
-  --court-wood: #1c150f;
-  --court-line: #c4782a;
-  --court-cream: #f5f0e6;
-  --court-muted: #9a8b78;
-  --court-accent: #e85d04;
+  --canvas: #F4F2EE;
+  --surface: #FFFFFF;
+  --ink: #171717;
+  --muted: #5C5C5C;
+  --line: #E4E0D8;
+  --accent: #C2410C;
+  --success: #047857;
+  --warning: #B45309;
+  --danger: #B91C1C;
+
+  --court-floor: var(--canvas);
+  --court-wood: var(--surface);
+  --court-cream: var(--ink);
+  --court-muted: var(--muted);
+  --court-line: var(--line);
+  --court-accent: var(--accent);
 }
 
 @theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+
   --color-court-floor: var(--court-floor);
   --color-court-wood: var(--court-wood);
   --color-court-line: var(--court-line);
@@ -21,12 +41,7 @@
 }
 
 body {
-  background-color: var(--court-floor);
-  background-image: radial-gradient(
-    ellipse 120% 80% at 50% -20%,
-    color-mix(in oklab, var(--court-line) 18%, transparent),
-    transparent
-  );
-  color: var(--court-cream);
+  background-color: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-dm-sans), system-ui, sans-serif;
 }
