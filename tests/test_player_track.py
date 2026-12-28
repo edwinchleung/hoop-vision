@@ -35,9 +35,7 @@ class _StubBoxes:
             else np.zeros((self.xyxy.shape[0],))
         )
         self.id = (
-            np.asarray(ids, dtype=np.float64).reshape(-1)
-            if ids is not None
-            else np.zeros((0,))
+            np.asarray(ids, dtype=np.float64).reshape(-1) if ids is not None else np.zeros((0,))
         )
 
 
