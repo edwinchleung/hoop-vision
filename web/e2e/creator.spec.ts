@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { mapDisplayClickToNatural } from "../lib/click-map";
 import { loadPlaywrightEnv } from "./env";
 import { meanAbsDiffPng, PIXEL_DIFF_THRESHOLD } from "./pixel-diff";
 
@@ -126,12 +127,48 @@ test.describe("Creator fixture parity", () => {
       mimeType: "video/mp4",
       buffer: mp4,
     });
-    await expect(
-      page.getByLabel("Click the shooter on the first frame preview"),
-    ).toBeVisible({ timeout: 20_000 });
-    await page
-      .getByLabel("Click the shooter on the first frame preview")
-      .click({ position: { x: 120, y: 90 } });
+    const preview = page.getByLabel(
+      "Click the shooter on the first frame preview",
+    );
+    await expect(preview).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(async () =>
+        preview.evaluate((button) => {
+          const img = button.parentElement?.querySelector("img");
+          return img?.naturalWidth ?? 0;
+        }),
+      )
+      .toBeGreaterThan(0);
+
+    const clickPosition = { x: 120, y: 90 };
+    const box = await preview.boundingBox();
+    if (!box) {
+      throw new Error("preview button has no layout box");
+    }
+    const metrics = await preview.evaluate((button) => {
+      const container = button.parentElement;
+      const img = container?.querySelector("img");
+      if (!container || !img) {
+        throw new Error("lock preview missing container or image");
+      }
+      const rect = container.getBoundingClientRect();
+      return {
+        rect: {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        },
+        naturalWidth: img.naturalWidth,
+        naturalHeight: img.naturalHeight,
+      };
+    });
+    const clientX = box.x + clickPosition.x;
+    const clientY = box.y + clickPosition.y;
+    const expectedClick = mapDisplayClickToNatural(clientX, clientY, metrics);
+    expect(expectedClick).not.toBeNull();
+
+    await preview.click({ position: clickPosition });
     await page.getByRole("button", { name: "Process clip" }).click();
 
     await page.waitForFunction(() => {
@@ -156,8 +193,8 @@ test.describe("Creator fixture parity", () => {
         y: Number(stored.y),
       };
     });
-    expect(click.x).toBeGreaterThan(0);
-    expect(click.y).toBeGreaterThan(0);
+    expect(Math.abs(click.x - expectedClick!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(click.y - expectedClick!.y)).toBeLessThanOrEqual(1);
   });
 
   test("result page matches golden screenshot", async ({ page }) => {

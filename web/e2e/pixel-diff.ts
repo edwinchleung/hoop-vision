@@ -13,12 +13,15 @@ export function meanAbsDiffPng(actualPath: string, goldenPath: string): number {
       `screenshot ${actual.width}x${actual.height} does not match golden ${golden.width}x${golden.height}`,
     );
   }
-  const channels = Math.min(actual.data.length, golden.data.length);
+  const pixels = actual.width * actual.height;
   let total = 0;
-  for (let index = 0; index < channels; index += 1) {
+  for (let pixel = 0; pixel < pixels; pixel += 1) {
+    const index = pixel * 4;
     total += Math.abs(actual.data[index] - golden.data[index]);
+    total += Math.abs(actual.data[index + 1] - golden.data[index + 1]);
+    total += Math.abs(actual.data[index + 2] - golden.data[index + 2]);
   }
-  return total / channels;
+  return total / (pixels * 3);
 }
 
 export { PIXEL_DIFF_THRESHOLD };

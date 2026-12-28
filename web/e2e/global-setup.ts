@@ -61,10 +61,12 @@ function spawnLogged(
   args: string[],
   options: { cwd: string; env: NodeJS.ProcessEnv },
 ): ChildProcessWithoutNullStreams {
+  const isWin = process.platform === "win32";
   return spawn(command, args, {
     ...options,
     stdio: "pipe",
-    shell: process.platform === "win32",
+    shell: isWin,
+    detached: !isWin,
   });
 }
 
@@ -97,17 +99,43 @@ function writeLibraryIndex(dataRoot: string): void {
 let apiProcess: ChildProcessWithoutNullStreams | null = null;
 let webProcess: ChildProcessWithoutNullStreams | null = null;
 
-function killProcessTree(proc: ChildProcessWithoutNullStreams | null): void {
-  if (!proc || proc.killed || proc.pid === undefined) {
+function signalProcessTree(
+  proc: ChildProcessWithoutNullStreams,
+  signal: NodeJS.Signals,
+): void {
+  if (proc.pid === undefined) {
     return;
   }
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
-      stdio: "ignore",
-    });
+    if (signal === "SIGTERM" || signal === "SIGKILL") {
+      spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        stdio: "ignore",
+      });
+    }
     return;
   }
-  proc.kill("SIGTERM");
+  try {
+    process.kill(-proc.pid, signal);
+  } catch {
+    try {
+      proc.kill(signal);
+    } catch {
+      /* already exited */
+    }
+  }
+}
+
+async function killProcessTree(
+  proc: ChildProcessWithoutNullStreams | null,
+): Promise<void> {
+  if (!proc || proc.killed || proc.pid === undefined) {
+    return;
+  }
+  signalProcessTree(proc, "SIGTERM");
+  await new Promise((resolve) => {
+    setTimeout(resolve, 500);
+  });
+  signalProcessTree(proc, "SIGKILL");
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
@@ -162,8 +190,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.HOOP_E2E_BASE_URL = env.baseURL;
 
   return async () => {
-    killProcessTree(webProcess);
-    killProcessTree(apiProcess);
+    await killProcessTree(webProcess);
+    await killProcessTree(apiProcess);
     webProcess = null;
     apiProcess = null;
   };
