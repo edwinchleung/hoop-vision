@@ -95,10 +95,10 @@ export function drawPoseFrame(
   size: number,
   minScore = DEFAULT_MIN_SCORE,
 ): void {
-  ctx.fillStyle = "#181820";
+  ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = "#50dc78";
+  ctx.strokeStyle = "#C2410C";
   ctx.lineWidth = 2;
   for (const [start, end] of COCO17_EDGES) {
     if ((scores[start] ?? 0) < minScore || (scores[end] ?? 0) < minScore) {
@@ -115,7 +115,7 @@ export function drawPoseFrame(
     ctx.stroke();
   }
 
-  ctx.fillStyle = "#28b4ff";
+  ctx.fillStyle = "#C2410C";
   for (let index = 0; index < joints.length; index += 1) {
     if ((scores[index] ?? 0) < minScore) {
       continue;

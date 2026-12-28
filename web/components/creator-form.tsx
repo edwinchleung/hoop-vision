@@ -6,7 +6,10 @@ import { useCallback, useEffect, useState } from "react";
 import { JobProgress } from "@/components/job-progress";
 import { LockPreview } from "@/components/lock-preview";
 import { ResultPanel } from "@/components/result-panel";
-import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { StatusBanner } from "@/components/ui/status-banner";
+import { Surface } from "@/components/ui/surface";
 import {
   jobNeedsLockClick,
   UploadJobSchema,
@@ -26,6 +29,16 @@ const ACCEPT_LIST = Object.values(VIDEO_ACCEPT).flat().join(",");
 
 type SourceType = "phone" | "broadcast";
 type ShootingSide = "right" | "left";
+
+const SOURCE_OPTIONS = [
+  { value: "phone", label: "phone" },
+  { value: "broadcast", label: "broadcast" },
+] as const;
+
+const SIDE_OPTIONS = [
+  { value: "right", label: "right" },
+  { value: "left", label: "left" },
+] as const;
 
 type PreviewState =
   | { status: "idle" }
@@ -235,127 +248,124 @@ export function CreatorForm() {
         activeJob.status === "failed"));
 
   const previewReady = preview.status === "ready";
+  const showSetup = result === null;
 
   return (
     <div className="space-y-8">
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium text-court-cream">
-          Source type
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {(["phone", "broadcast"] as const).map((value) => (
-            <ChoiceChip
-              key={value}
-              label={value}
-              selected={sourceType === value}
-              onSelect={() => {
-                setSourceType(value);
-              }}
+      {showSetup ? (
+        <div className="space-y-8">
+          <div className="flex flex-col gap-6 sm:flex-row sm:flex-wrap">
+            <SegmentedControl
+              label="Source type"
+              value={sourceType}
+              options={SOURCE_OPTIONS}
+              onChange={setSourceType}
             />
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium text-court-cream">
-          Shooting side
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {(["right", "left"] as const).map((value) => (
-            <ChoiceChip
-              key={value}
-              label={value}
-              selected={shootingSide === value}
-              onSelect={() => {
-                setShootingSide(value);
-              }}
+            <SegmentedControl
+              label="Shooting side"
+              value={shootingSide}
+              options={SIDE_OPTIONS}
+              onChange={setShootingSide}
             />
-          ))}
-        </div>
-      </fieldset>
+          </div>
 
-      <div
-        onDragOver={(event) => {
-          event.preventDefault();
-        }}
-        onDrop={onDrop}
-        className="rounded-xl border border-dashed border-court-line/40 bg-court-wood/30 px-4 py-8 text-center"
-      >
-        <label className="flex cursor-pointer flex-col items-center gap-2">
-          <span className="text-sm font-medium text-court-cream">
-            Drop a clip or browse
-          </span>
-          <span className="text-xs text-court-muted">mp4, mov, avi, mkv</span>
-          <input
-            type="file"
-            accept={ACCEPT_LIST}
-            className="sr-only"
-            onChange={(event) => {
-              const picked = event.target.files?.[0] ?? null;
-              selectFile(picked);
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
             }}
-          />
-        </label>
-        {file ? (
-          <p className="mt-3 text-sm text-court-muted" role="status">
-            Selected: {file.name}
-          </p>
-        ) : null}
-      </div>
+            onDrop={onDrop}
+            className="rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
+          >
+            <label className="flex cursor-pointer flex-col items-center gap-2">
+              <span className="text-base font-medium text-ink">
+                Drop a clip or browse
+              </span>
+              <span className="text-sm text-muted">mp4, mov, avi, mkv</span>
+              <input
+                type="file"
+                accept={ACCEPT_LIST}
+                className="sr-only"
+                onChange={(event) => {
+                  const picked = event.target.files?.[0] ?? null;
+                  selectFile(picked);
+                }}
+              />
+            </label>
+            {file ? (
+              <p className="mt-4 text-sm text-muted" role="status">
+                Selected: {file.name}
+              </p>
+            ) : null}
+          </div>
 
-      {preview.status === "loading" ? (
-        <p className="text-sm text-court-muted" role="status">
-          Loading first-frame preview…
-        </p>
-      ) : null}
-      {preview.status === "error" ? (
-        <p className="text-sm text-amber-200" role="status">
-          {preview.message} You can still run processing if lock is not
-          required.
-        </p>
-      ) : null}
-      {previewReady ? (
-        <LockPreview
-          previewUrl={preview.url}
-          naturalWidth={preview.naturalWidth}
-          naturalHeight={preview.naturalHeight}
-          click={click}
-          onClickPoint={setClick}
-          needsClickHint={lockClickRequired}
-        />
-      ) : null}
+          {preview.status === "loading" ? (
+            <p className="text-sm text-muted" role="status">
+              Loading first-frame preview…
+            </p>
+          ) : null}
+          {preview.status === "error" ? (
+            <StatusBanner tone="warning">
+              {preview.message} You can still run processing if lock is not
+              required.
+            </StatusBanner>
+          ) : null}
+          {previewReady ? (
+            <LockPreview
+              previewUrl={preview.url}
+              naturalWidth={preview.naturalWidth}
+              naturalHeight={preview.naturalHeight}
+              click={click}
+              onClickPoint={setClick}
+              needsClickHint={lockClickRequired}
+            />
+          ) : null}
 
-      <h2 id="playback-heading" className="sr-only">
-        Playback results
-      </h2>
-      {submitError ? (
-        <p className="text-sm text-red-300" role="alert">
-          {submitError}
-        </p>
-      ) : null}
+          <h2 id="playback-heading" className="sr-only">
+            Playback results
+          </h2>
+          {submitError ? (
+            <StatusBanner tone="danger">{submitError}</StatusBanner>
+          ) : null}
 
-      <button
-        type="button"
-        disabled={submitDisabled}
-        onClick={() => {
-          if (!file) {
-            return;
-          }
-          uploadMutation.mutate({
-            file,
-            sourceType,
-            shootingSide,
-            click,
-          });
-        }}
-        className={cn(
-          "w-full rounded-xl bg-court-accent px-4 py-3 text-sm font-semibold text-court-floor sm:w-auto",
-          "disabled:cursor-not-allowed disabled:opacity-50",
-          "outline-none focus-visible:ring-2 focus-visible:ring-court-cream focus-visible:ring-offset-2 focus-visible:ring-offset-court-floor",
-        )}
-      >
-        {uploadMutation.isPending ? "Starting upload…" : "Process clip"}
-      </button>
+          <Button
+            type="button"
+            disabled={submitDisabled}
+            onClick={() => {
+              if (!file) {
+                return;
+              }
+              uploadMutation.mutate({
+                file,
+                sourceType,
+                shootingSide,
+                click,
+              });
+            }}
+            className="w-full sm:w-auto"
+          >
+            {uploadMutation.isPending ? "Starting upload…" : "Process clip"}
+          </Button>
+        </div>
+      ) : (
+        <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-ink">
+              {file?.name ?? "Processed clip"}
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              {sourceType} · {shootingSide}
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              selectFile(null);
+            }}
+          >
+            New clip
+          </Button>
+        </Surface>
+      )}
 
       {showProgress && activeJob ? (
         <JobProgress
@@ -367,32 +377,5 @@ export function CreatorForm() {
 
       {result ? <ResultPanel result={result} /> : null}
     </div>
-  );
-}
-
-function ChoiceChip({
-  label,
-  selected,
-  onSelect,
-}: {
-  label: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={cn(
-        "rounded-full px-4 py-2 text-sm capitalize",
-        selected
-          ? "bg-court-accent text-court-floor"
-          : "bg-court-line/10 text-court-cream ring-1 ring-court-line/25",
-        "outline-none focus-visible:ring-2 focus-visible:ring-court-accent",
-      )}
-      aria-pressed={selected}
-    >
-      {label}
-    </button>
   );
 }

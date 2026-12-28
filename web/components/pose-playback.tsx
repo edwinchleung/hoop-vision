@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { canDrawMatchPose } from "@/lib/match-playback";
 import {
@@ -10,7 +11,7 @@ import {
   type Keypoints2D,
 } from "@/lib/pose-canvas";
 
-const CANVAS_SIZE = 280;
+const FALLBACK_CANVAS_SIZE = 320;
 
 type PosePlaybackDualProps = {
   variant?: "dual";
@@ -45,25 +46,27 @@ export function PosePlayback(props: PosePlaybackProps) {
   const frameCount = keypoints.length;
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [canvasSize, setCanvasSize] = useState(FALLBACK_CANVAS_SIZE);
   const userCanvasRef = useRef<HTMLCanvasElement>(null);
   const matchCanvasRef = useRef<HTMLCanvasElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
 
   const drawMatchPose =
     !single &&
     canDrawMatchPose(matchPosePlaceholder, matchKeypoints, matchScores);
 
   const fittedUser = useMemo(
-    () => fitKeypointsToCanvas(keypoints, CANVAS_SIZE),
-    [keypoints],
+    () => fitKeypointsToCanvas(keypoints, canvasSize),
+    [keypoints, canvasSize],
   );
 
   const fittedMatch = useMemo(() => {
     if (!drawMatchPose || !matchKeypoints) {
       return null;
     }
-    return fitKeypointsToCanvas(matchKeypoints, CANVAS_SIZE);
-  }, [drawMatchPose, matchKeypoints]);
+    return fitKeypointsToCanvas(matchKeypoints, canvasSize);
+  }, [drawMatchPose, matchKeypoints, canvasSize]);
 
   const paintFrame = useCallback(
     (index: number) => {
@@ -71,7 +74,7 @@ export function PosePlayback(props: PosePlaybackProps) {
       if (userCanvas) {
         const ctx = userCanvas.getContext("2d");
         if (ctx) {
-          drawPoseFrame(ctx, fittedUser[index] ?? [], scores[index] ?? [], CANVAS_SIZE);
+          drawPoseFrame(ctx, fittedUser[index] ?? [], scores[index] ?? [], canvasSize);
         }
       }
       if (drawMatchPose && fittedMatch && matchScores) {
@@ -83,14 +86,33 @@ export function PosePlayback(props: PosePlaybackProps) {
               ctx,
               fittedMatch[index] ?? [],
               matchScores[index] ?? [],
-              CANVAS_SIZE,
+              canvasSize,
             );
           }
         }
       }
     },
-    [drawMatchPose, fittedMatch, fittedUser, matchScores, scores],
+    [canvasSize, drawMatchPose, fittedMatch, fittedUser, matchScores, scores],
   );
+
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) {
+      return;
+    }
+    const updateSize = () => {
+      const next = Math.max(1, Math.round(pane.clientWidth));
+      setCanvasSize((current) => (current === next ? current : next));
+    };
+    updateSize();
+    const observer = new ResizeObserver(() => {
+      updateSize();
+    });
+    observer.observe(pane);
+    return () => {
+      observer.disconnect();
+    };
+  }, [frameCount]);
 
   useEffect(() => {
     paintFrame(frameIndex);
@@ -150,13 +172,13 @@ export function PosePlayback(props: PosePlaybackProps) {
       ref={sectionRef}
       tabIndex={0}
       aria-label={single ? "Pose playback" : "Dual pose playback"}
-      className="rounded-xl border border-court-line/25 bg-court-wood/40 p-4 outline-none focus-visible:ring-2 focus-visible:ring-court-accent"
+      className="rounded-xl border border-line bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-court-cream">
+        <h3 className="text-sm font-semibold text-ink">
           {single ? "Playback" : "Dual playback"}
         </h3>
-        <p className="text-xs text-court-muted">
+        <p className="text-xs text-muted">
           Space play/pause · ←/→ scrub
         </p>
       </div>
@@ -164,22 +186,31 @@ export function PosePlayback(props: PosePlaybackProps) {
       <div
         className={cn(
           "mt-4 grid gap-4",
-          single ? "grid-cols-1 justify-items-center" : "sm:grid-cols-2",
+          single ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",
         )}
       >
-        <PlaybackPane label={single ? "Shot" : "You"} canvasRef={userCanvasRef} />
+        <PlaybackPane
+          label={single ? "Shot" : "You"}
+          canvasRef={userCanvasRef}
+          paneRef={paneRef}
+          canvasSize={canvasSize}
+        />
         {!single ? (
           drawMatchPose ? (
-            <PlaybackPane label={matchLabel} canvasRef={matchCanvasRef} />
+            <PlaybackPane
+              label={matchLabel}
+              canvasRef={matchCanvasRef}
+              canvasSize={canvasSize}
+            />
           ) : (
             <div
-              className="flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-court-line/35 bg-court-floor/80 p-4 text-center"
+              className="flex aspect-square w-full flex-col items-center justify-center rounded-lg border border-dashed border-line bg-canvas p-4 text-center"
               aria-label="Match pose unavailable"
             >
-              <p className="text-sm font-medium text-court-cream">
+              <p className="text-sm font-medium text-ink">
                 Match pose unavailable
               </p>
-              <p className="mt-1 text-xs text-court-muted">
+              <p className="mt-1 text-xs text-muted">
                 No cataloged library pose for this match.
               </p>
             </div>
@@ -188,19 +219,14 @@ export function PosePlayback(props: PosePlaybackProps) {
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
+        <Button
           onClick={() => {
             setPlaying((value) => !value);
           }}
-          className={cn(
-            "rounded-lg bg-court-accent px-4 py-2 text-sm font-semibold text-court-floor",
-            "outline-none focus-visible:ring-2 focus-visible:ring-court-cream focus-visible:ring-offset-2 focus-visible:ring-offset-court-wood",
-          )}
           aria-pressed={playing}
         >
           {playing ? "Pause" : "Play"}
-        </button>
+        </Button>
         <PhaseScrubber
           frameIndex={frameIndex}
           frameCount={frameCount}
@@ -241,7 +267,7 @@ function PhaseScrubber({
   });
 
   return (
-    <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-xs text-court-muted">
+    <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-xs text-muted">
       <span className="sr-only">Scrub playback frame</span>
       <div className="relative w-full">
         {ticks.length > 0 ? (
@@ -253,7 +279,7 @@ function PhaseScrubber({
               <span
                 key={tick.key}
                 title={tick.title}
-                className="absolute bottom-0 h-2 w-0.5 -translate-x-1/2 rounded-full bg-court-accent/80"
+                className="absolute bottom-0 h-2 w-0.5 -translate-x-1/2 rounded-full bg-accent/80"
                 style={{ left: `${tick.positionPct}%` }}
               />
             ))}
@@ -267,7 +293,7 @@ function PhaseScrubber({
           onChange={(event) => {
             onFrameIndexChange(Number(event.target.value));
           }}
-          className="relative z-[1] w-full accent-court-accent"
+          className="relative z-[1] h-10 w-full accent-accent"
         />
       </div>
       <span className="font-mono tabular-nums">
@@ -280,20 +306,26 @@ function PhaseScrubber({
 function PlaybackPane({
   label,
   canvasRef,
+  paneRef,
+  canvasSize,
 }: {
   label: string;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  paneRef?: React.RefObject<HTMLDivElement | null>;
+  canvasSize: number;
 }) {
   return (
-    <figure className="flex flex-col items-center gap-2">
-      <canvas
-        ref={canvasRef}
-        width={CANVAS_SIZE}
-        height={CANVAS_SIZE}
-        className="w-full max-w-[280px] rounded-lg border border-court-line/20 bg-court-floor"
-        aria-label={`${label} pose frame`}
-      />
-      <figcaption className="text-xs font-medium uppercase tracking-wide text-court-muted">
+    <figure className="flex w-full flex-col gap-2">
+      <div ref={paneRef} className="w-full">
+        <canvas
+          ref={canvasRef}
+          width={canvasSize}
+          height={canvasSize}
+          className="aspect-square w-full rounded-lg border border-line bg-surface"
+          aria-label={`${label} pose frame`}
+        />
+      </div>
+      <figcaption className="text-xs font-medium uppercase tracking-wide text-muted">
         {label}
       </figcaption>
     </figure>

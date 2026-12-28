@@ -3,6 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { PageFrame } from "@/components/page-frame";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatusBanner } from "@/components/ui/status-banner";
+import { Surface } from "@/components/ui/surface";
 import { fetchLibraryList } from "@/lib/client-api";
 
 export function LibraryBrowser() {
@@ -12,48 +16,41 @@ export function LibraryBrowser() {
   });
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <header className="max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight text-court-cream">
-          Library
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-court-muted">
-          NBA reference players and canonical Base / Upper motion profiles.
-        </p>
-      </header>
+    <PageFrame>
+      <PageHeader
+        title="Library"
+        description="NBA reference players and canonical Base / Upper motion profiles."
+      />
 
       {libraryQuery.isLoading ? (
-        <p className="mt-8 text-sm text-court-muted" role="status">
+        <p className="text-sm text-muted" role="status">
           Loading library…
         </p>
       ) : null}
 
       {libraryQuery.isError ? (
-        <p className="mt-8 text-sm text-red-300" role="alert">
+        <p className="text-sm text-danger" role="alert">
           Could not load the library index.
         </p>
       ) : null}
 
       {libraryQuery.isSuccess && libraryQuery.data.missing ? (
-        <div
-          className="mt-8 rounded-xl border border-amber-500/35 bg-amber-500/10 px-6 py-10"
-          role="status"
-        >
-          <p className="text-base font-semibold text-amber-100">
+        <StatusBanner tone="warning">
+          <p className="text-base font-semibold text-ink">
             Library index not built
           </p>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-amber-100/90">
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink">
             The NBA motion library index (library.json) is missing under your
             data root. Build the library offline to browse reference players and
             feature summaries here.
           </p>
-        </div>
+        </StatusBanner>
       ) : null}
 
       {libraryQuery.isSuccess &&
       !libraryQuery.data.missing &&
       libraryQuery.data.players.length === 0 ? (
-        <p className="mt-8 text-sm text-court-muted" role="status">
+        <p className="text-sm text-muted" role="status">
           The library index exists but lists no players yet.
         </p>
       ) : null}
@@ -61,24 +58,26 @@ export function LibraryBrowser() {
       {libraryQuery.isSuccess &&
       !libraryQuery.data.missing &&
       libraryQuery.data.players.length > 0 ? (
-        <ul className="mt-8 grid gap-4 sm:grid-cols-2">
+        <ul className="grid gap-4 sm:grid-cols-2">
           {libraryQuery.data.players.map((player) => (
             <li key={player.player_id}>
               <Link
                 href={`/library/${player.player_id}`}
-                className="block rounded-xl border border-court-line/25 bg-court-wood/50 p-5 transition-colors hover:border-court-accent/40 hover:bg-court-wood/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-court-accent"
+                className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <p className="text-lg font-semibold text-court-cream">
-                  {player.player_name}
-                </p>
-                <p className="mt-1 font-mono text-sm text-court-muted">
-                  {player.player_id}
-                </p>
+                <Surface className="transition-colors hover:border-accent/40">
+                  <p className="text-lg font-semibold text-ink">
+                    {player.player_name}
+                  </p>
+                  <p className="mt-1 font-mono text-sm text-muted">
+                    {player.player_id}
+                  </p>
+                </Surface>
               </Link>
             </li>
           ))}
         </ul>
       ) : null}
-    </div>
+    </PageFrame>
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
+import { StatusBanner } from "@/components/ui/status-banner";
 import { cn } from "@/lib/cn";
 import { StatusSchema } from "@/lib/contracts";
 
@@ -83,8 +84,8 @@ function AppShellFrame({
   }, []);
 
   return (
-    <div className="flex min-h-full flex-col bg-court-floor md:flex-row">
-      <aside className="hidden w-56 shrink-0 border-r border-court-line/30 bg-court-wood/80 md:flex md:flex-col">
+    <div className="flex min-h-full flex-col bg-canvas md:flex-row">
+      <aside className="hidden w-56 shrink-0 border-r border-line bg-surface md:flex md:flex-col">
         <MotionBrand />
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3 py-4">
           {NAV.map((item) => (
@@ -93,7 +94,7 @@ function AppShellFrame({
               href={item.href}
               label={item.label}
               active={isActive(pathname, item.href)}
-              className="rounded-lg px-3 py-2.5 text-sm font-medium"
+              className="min-h-10 rounded-lg px-3 py-2.5 text-sm font-medium"
             />
           ))}
         </nav>
@@ -102,7 +103,7 @@ function AppShellFrame({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {fixture ? <FixtureBanner /> : null}
-        <header className="flex items-center justify-between border-b border-court-line/25 bg-court-wood/60 px-4 py-3 md:hidden">
+        <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 md:hidden">
           <MotionBrand compact />
           <HealthChip health={health} />
         </header>
@@ -111,7 +112,7 @@ function AppShellFrame({
 
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-court-line/30 bg-court-wood/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-surface md:hidden"
       >
         {NAV.map((item) => (
           <NavLink
@@ -119,7 +120,7 @@ function AppShellFrame({
             href={item.href}
             label={item.label}
             active={isActive(pathname, item.href)}
-            className="flex flex-1 flex-col items-center gap-1 py-2.5 text-xs font-medium"
+            className="flex min-h-11 flex-1 flex-col items-center justify-center gap-1 py-2 text-xs font-medium"
           />
         ))}
       </nav>
@@ -131,16 +132,16 @@ function MotionBrand({ compact = false }: { compact?: boolean }) {
   return (
     <div
       className={cn(
-        "border-b border-court-line/20 px-4 py-4",
+        "border-b border-line px-4 py-4",
         compact && "border-0 px-0 py-0",
       )}
     >
-      <p className="font-mono text-[10px] uppercase tracking-[0.35em] text-court-line">
+      <p className="font-mono text-[10px] uppercase tracking-[0.35em] text-muted">
         HoopVision
       </p>
       <p
         className={cn(
-          "font-semibold tracking-tight text-court-cream",
+          "font-semibold tracking-tight text-ink",
           compact ? "text-base" : "mt-1 text-lg",
         )}
       >
@@ -165,9 +166,10 @@ function NavLink({
     <Link
       href={href}
       className={cn(
-        "text-court-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-court-accent focus-visible:ring-offset-2 focus-visible:ring-offset-court-floor",
-        active && "bg-court-line/15 text-court-cream",
-        !active && "hover:bg-court-line/10 hover:text-court-cream",
+        "inline-flex items-center text-ink transition-colors outline-none",
+        "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+        active && "bg-accent/10 text-accent",
+        !active && "hover:bg-canvas",
         className,
       )}
     >
@@ -191,10 +193,10 @@ function HealthChip({
         : "API offline";
   const tone =
     health === "ok"
-      ? "bg-emerald-500/20 text-emerald-300 ring-emerald-500/40"
+      ? "bg-success/10 text-success ring-success/30"
       : health === "down"
-        ? "bg-red-500/20 text-red-300 ring-red-500/40"
-        : "bg-court-line/15 text-court-muted ring-court-line/30";
+        ? "bg-danger/10 text-danger ring-danger/30"
+        : "bg-canvas text-muted ring-line";
 
   return (
     <span
@@ -208,9 +210,9 @@ function HealthChip({
       <span
         className={cn(
           "size-2 rounded-full",
-          health === "ok" && "bg-emerald-400",
-          health === "down" && "bg-red-400",
-          health === "loading" && "animate-pulse bg-court-muted",
+          health === "ok" && "bg-success",
+          health === "down" && "bg-danger",
+          health === "loading" && "animate-pulse bg-muted",
         )}
         aria-hidden
       />
@@ -221,11 +223,8 @@ function HealthChip({
 
 function FixtureBanner() {
   return (
-    <div
-      className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-sm text-amber-100"
-      role="status"
-    >
+    <StatusBanner tone="warning" className="rounded-none border-x-0 border-t-0 text-center">
       Fixture mode active — uploads use synthetic data without GPU weights.
-    </div>
+    </StatusBanner>
   );
 }

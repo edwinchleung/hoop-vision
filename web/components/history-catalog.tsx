@@ -4,6 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { PageFrame } from "@/components/page-frame";
+import { Field } from "@/components/ui/field";
+import { PageHeader } from "@/components/ui/page-header";
+import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/cn";
 import { fetchCatalog } from "@/lib/client-api";
 import {
@@ -46,18 +50,14 @@ export function HistoryCatalog() {
   const rows = catalogQuery.data ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <header className="max-w-3xl">
-        <h1 className="text-2xl font-semibold tracking-tight text-court-cream">
-          History
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-court-muted">
-          Browse processed shots, runs, and quality flags from the catalog.
-        </p>
-      </header>
+    <PageFrame>
+      <PageHeader
+        title="History"
+        description="Browse processed shots, runs, and quality flags from the catalog."
+      />
 
-      <div className="mt-6 flex flex-col gap-3 rounded-xl border border-court-line/25 bg-court-wood/40 p-4 sm:flex-row sm:flex-wrap sm:items-end">
-        <FilterField label="Source type" htmlFor="history-source">
+      <Surface className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <Field id="history-source" label="Source type" className="min-w-[10rem] flex-1">
           <select
             id="history-source"
             value={filters.sourceType}
@@ -73,9 +73,9 @@ export function HistoryCatalog() {
             <option value="phone">Phone</option>
             <option value="broadcast">Broadcast</option>
           </select>
-        </FilterField>
+        </Field>
 
-        <FilterField label="Player name" htmlFor="history-player">
+        <Field id="history-player" label="Player name" className="min-w-[10rem] flex-1">
           <input
             id="history-player"
             type="search"
@@ -89,9 +89,9 @@ export function HistoryCatalog() {
             placeholder="Filter by player"
             className={inputClass}
           />
-        </FilterField>
+        </Field>
 
-        <FilterField label="Quality flag" htmlFor="history-flag">
+        <Field id="history-flag" label="Quality flag" className="min-w-[10rem] flex-1">
           <select
             id="history-flag"
             value={filters.qualityFlag}
@@ -110,30 +110,30 @@ export function HistoryCatalog() {
               </option>
             ))}
           </select>
-        </FilterField>
-      </div>
+        </Field>
+      </Surface>
 
       {catalogQuery.isLoading ? (
-        <p className="mt-8 text-sm text-court-muted" role="status">
+        <p className="mt-8 text-sm text-muted" role="status">
           Loading catalog…
         </p>
       ) : null}
 
       {catalogQuery.isError ? (
-        <p className="mt-8 text-sm text-red-300" role="alert">
+        <p className="mt-8 text-sm text-danger" role="alert">
           Could not load catalog. Check that the API is online.
         </p>
       ) : null}
 
       {catalogQuery.isSuccess && rows.length === 0 ? (
         <div
-          className="mt-8 rounded-xl border border-dashed border-court-line/35 bg-court-floor/50 px-6 py-12 text-center"
+          className="mt-8 rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
           role="status"
         >
-          <p className="text-base font-medium text-court-cream">
+          <p className="text-base font-medium text-ink">
             No shots match these filters
           </p>
-          <p className="mt-2 text-sm text-court-muted">
+          <p className="mt-2 text-sm text-muted">
             Upload a clip from Creator or loosen your filters to see catalog
             rows.
           </p>
@@ -141,9 +141,9 @@ export function HistoryCatalog() {
       ) : null}
 
       {rows.length > 0 ? (
-        <div className="mt-6 overflow-x-auto rounded-xl border border-court-line/25">
+        <div className="mt-6 max-h-[70vh] overflow-auto rounded-xl border border-line bg-surface">
           <table className="min-w-full text-left text-sm">
-            <thead className="bg-court-wood/80 text-xs uppercase tracking-wide text-court-muted">
+            <thead className="sticky top-0 z-10 bg-surface text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th scope="col" className="px-3 py-3 font-semibold">
                   Shot
@@ -168,33 +168,36 @@ export function HistoryCatalog() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-court-line/15 bg-court-floor/30">
+            <tbody className="divide-y divide-line">
               {rows.map((row) => (
-                <tr key={`${row.shot_id}:${row.run_id}`} className="hover:bg-court-line/5">
+                <tr
+                  key={`${row.shot_id}:${row.run_id}`}
+                  className="hover:bg-canvas"
+                >
                   <td className="px-3 py-2.5 font-mono text-xs">
                     <Link
                       href={`/history/${row.shot_id}/${row.run_id}`}
-                      className="text-court-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-court-accent"
+                      className="text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {row.shot_id}
                     </Link>
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-court-muted">
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">
                     {row.run_id}
                   </td>
-                  <td className="px-3 py-2.5 text-court-cream">{row.source_type}</td>
-                  <td className="px-3 py-2.5 text-court-cream">
+                  <td className="px-3 py-2.5 text-ink">{row.source_type}</td>
+                  <td className="px-3 py-2.5 text-ink">
                     {row.player_name ?? "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-xs text-court-muted">
+                  <td className="px-3 py-2.5 text-xs text-muted">
                     {row.quality_flags.length > 0
                       ? row.quality_flags.join(", ")
                       : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-xs text-court-muted">
+                  <td className="px-3 py-2.5 text-xs text-muted">
                     {row.created_at}
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-court-muted">
+                  <td className="px-3 py-2.5 font-mono text-xs text-muted">
                     {row.pipeline_version}
                   </td>
                 </tr>
@@ -203,33 +206,13 @@ export function HistoryCatalog() {
           </table>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function FilterField({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label
-      htmlFor={htmlFor}
-      className="flex min-w-[10rem] flex-1 flex-col gap-1.5 text-xs font-medium text-court-muted"
-    >
-      {label}
-      {children}
-    </label>
+    </PageFrame>
   );
 }
 
 const inputClass = cn(
-  "rounded-lg border border-court-line/30 bg-court-floor px-3 py-2 text-sm text-court-cream",
-  "outline-none focus-visible:ring-2 focus-visible:ring-court-accent",
+  "min-h-10 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink",
+  "outline-none focus-visible:ring-2 focus-visible:ring-accent",
 );
 
 const selectClass = inputClass;

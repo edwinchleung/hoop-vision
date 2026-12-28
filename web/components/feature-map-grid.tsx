@@ -22,10 +22,10 @@ export function FeatureMapGrid({
   if (entries.length === 0) {
     return (
       <section>
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-court-muted">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
           {title}
         </h2>
-        <p className="mt-2 text-sm text-court-muted">No features recorded.</p>
+        <p className="mt-2 text-sm text-muted">No features recorded.</p>
       </section>
     );
   }
@@ -34,7 +34,7 @@ export function FeatureMapGrid({
     <section aria-labelledby={`${title}-heading`}>
       <h2
         id={`${title}-heading`}
-        className="text-sm font-semibold uppercase tracking-wide text-court-muted"
+        className="text-sm font-semibold uppercase tracking-wide text-muted"
       >
         {title}
       </h2>
@@ -42,10 +42,10 @@ export function FeatureMapGrid({
         {entries.map(([key, value]) => (
           <div
             key={key}
-            className="flex items-center justify-between rounded-lg border border-court-line/20 bg-court-floor/40 px-3 py-2"
+            className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2"
           >
-            <dt className="text-sm text-court-muted">{key}</dt>
-            <dd className="font-mono text-sm tabular-nums text-court-cream">
+            <dt className="text-sm text-muted">{key}</dt>
+            <dd className="font-mono text-sm tabular-nums text-ink">
               {formatFeatureValue(value)}
             </dd>
           </div>

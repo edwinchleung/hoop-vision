@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { StatusBanner } from "@/components/ui/status-banner";
 import { cn } from "@/lib/cn";
 import {
   mapDisplayClickToNatural,
@@ -85,20 +86,20 @@ export function LockPreview({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-court-cream">Shooter lock</p>
+        <p className="text-sm font-medium text-ink">Shooter lock</p>
         {needsClickHint ? (
-          <p className="text-sm text-amber-200" role="status">
+          <StatusBanner tone="warning" className="py-2">
             Click the shooter on the preview, then retry.
-          </p>
+          </StatusBanner>
         ) : (
-          <p className="text-xs text-court-muted">
+          <p className="text-xs text-muted">
             Click the shooter to set the lock point.
           </p>
         )}
       </div>
       <div
         ref={containerRef}
-        className="relative aspect-video w-full overflow-hidden rounded-xl border border-court-line/30 bg-court-floor"
+        className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-canvas"
       >
         <Image
           src={previewUrl}
@@ -107,20 +108,20 @@ export function LockPreview({
           unoptimized
           className="object-contain"
           onLoad={updateDisplaySize}
-          sizes="(max-width: 768px) 100vw, 640px"
+          sizes="(max-width: 768px) 100vw, 960px"
         />
         <button
           type="button"
           onClick={handleClick}
           className={cn(
             "absolute inset-0 cursor-crosshair bg-transparent",
-            "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-court-accent",
+            "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
           )}
           aria-label="Click the shooter on the first frame preview"
         />
         {marker ? (
           <span
-            className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-court-accent bg-court-accent/30 shadow"
+            className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-accent/30 shadow"
             style={{
               left: `${marker.leftPercent}%`,
               top: `${marker.topPercent}%`,
