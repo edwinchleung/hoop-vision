@@ -16,6 +16,8 @@ TORSO_TOP_FRACTION = 0.15
 TORSO_BOTTOM_FRACTION = 0.60
 TORSO_SIDE_INSET_FRACTION = 0.12
 MIN_PLAYERS_TO_SPLIT = 2
+MIN_TEAM_CENTROID_DISTANCE = 20.0
+TEAM_SEPARATION_RATIO = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +83,35 @@ def label_team_colors_frame(
             labels[index] = TeamColorLabel(team_id=0)
         return labels
 
-    _centroids, cluster_ids = kmeans2(data, 2, minit="++", seed=0)
+    centroids, cluster_ids = kmeans2(data, 2, minit="++", seed=0)
+    if not _clusters_are_separated(data, centroids, cluster_ids):
+        for index in valid_indices:
+            labels[index] = TeamColorLabel(team_id=0)
+        return labels
+
     for feature_index, box_index in enumerate(valid_indices):
         labels[box_index] = TeamColorLabel(team_id=int(cluster_ids[feature_index]))
     return labels
+
+
+def _clusters_are_separated(
+    data: np.ndarray,
+    centroids: np.ndarray,
+    cluster_ids: np.ndarray,
+) -> bool:
+    """Keep two teams only when the LAB centroids are farther apart than within-team scatter."""
+    unique_ids = {int(cluster_id) for cluster_id in np.asarray(cluster_ids).reshape(-1)}
+    if len(unique_ids) < 2 or centroids.shape[0] < 2:
+        return False
+    centroid_distance = float(np.linalg.norm(centroids[0] - centroids[1]))
+    if centroid_distance < MIN_TEAM_CENTROID_DISTANCE:
+        return False
+    within = 0.0
+    for cluster_id in range(2):
+        members = data[np.asarray(cluster_ids).reshape(-1) == cluster_id]
+        if members.size == 0:
+            return False
+        within = max(
+            within, float(np.mean(np.linalg.norm(members - centroids[cluster_id], axis=1)))
+        )
+    return centroid_distance >= TEAM_SEPARATION_RATIO * within

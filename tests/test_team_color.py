@@ -65,6 +65,26 @@ def test_same_team_colors_share_label() -> None:
     assert labels[0].team_id == labels[1].team_id
 
 
+def test_same_team_colors_with_small_jitter_share_label() -> None:
+    """Ordinary same-team torso variation stays one cluster instead of splitting."""
+    boxes = [
+        _box(10.0, 10.0, 60.0, 120.0),
+        _box(80.0, 10.0, 130.0, 120.0),
+        _box(150.0, 10.0, 200.0, 120.0),
+        _box(220.0, 10.0, 270.0, 120.0),
+    ]
+    greens = [(0, 180, 0), (0, 183, 3), (3, 186, 6), (6, 189, 9)]
+    frame = _frame_with_torso_colors(
+        300,
+        150,
+        list(zip(boxes, greens, strict=True)),
+    )
+    labels = label_team_colors_frame(frame, boxes)
+    team_ids = {label.team_id for label in labels}
+    assert None not in team_ids
+    assert len(team_ids) == 1
+
+
 def test_single_player_returns_one_cluster_without_crash() -> None:
     frame = _frame_with_torso_colors(
         120,
