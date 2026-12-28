@@ -17,6 +17,9 @@ type LockPreviewProps = {
   naturalHeight: number;
   click: NaturalPoint | null;
   onClickPoint: (point: NaturalPoint) => void;
+  frameIndex: number;
+  frameCount: number;
+  onFrameIndexChange: (frameIndex: number) => void;
   needsClickHint?: boolean;
 };
 
@@ -26,6 +29,9 @@ export function LockPreview({
   naturalHeight,
   click,
   onClickPoint,
+  frameIndex,
+  frameCount,
+  onFrameIndexChange,
   needsClickHint = false,
 }: LockPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,6 +89,8 @@ export function LockPreview({
         })
       : null;
 
+  const maxFrame = Math.max(0, frameCount - 1);
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -97,13 +105,38 @@ export function LockPreview({
           </p>
         )}
       </div>
+      {frameCount > 1 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="text-xs font-medium text-muted" htmlFor="lock-frame">
+            Preview frame
+          </label>
+          <input
+            id="lock-frame"
+            type="range"
+            min={0}
+            max={maxFrame}
+            step={1}
+            value={Math.min(frameIndex, maxFrame)}
+            onChange={(event) => {
+              onFrameIndexChange(Number(event.target.value));
+            }}
+            className="min-w-[8rem] flex-1 accent-accent"
+            aria-valuemin={0}
+            aria-valuemax={maxFrame}
+            aria-valuenow={frameIndex}
+          />
+          <span className="text-xs tabular-nums text-muted">
+            {frameIndex + 1} / {frameCount}
+          </span>
+        </div>
+      ) : null}
       <div
         ref={containerRef}
         className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-canvas"
       >
         <Image
           src={previewUrl}
-          alt="First frame preview"
+          alt="Lock preview frame"
           fill
           unoptimized
           className="object-contain"
@@ -117,7 +150,7 @@ export function LockPreview({
             "absolute inset-0 cursor-crosshair bg-transparent",
             "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
           )}
-          aria-label="Click the shooter on the first frame preview"
+          aria-label="Click the shooter on the lock preview frame"
         />
         {marker ? (
           <span

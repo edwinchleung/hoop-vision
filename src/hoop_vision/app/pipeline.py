@@ -34,6 +34,7 @@ from hoop_vision.ingest.detect import (
 )
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.match.match import MatchResult, match_shot
+from hoop_vision.ingest.clip_lock import ShooterLockSnapshot, save_shooter_lock_snapshot
 from hoop_vision.pose.clip import extract_clip_pose
 from hoop_vision.pose.extract import POSE_MODEL_ID, pose_weights_path
 from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS
@@ -90,6 +91,9 @@ def process_upload(
     source_type: str = "phone",
     shooting_side: str = "right",
     click_xy: tuple[float, float] | None = None,
+    click_frame: int = 0,
+    jersey_number: int | None = None,
+    team_color: str | None = None,
     on_stage: Callable[[str], None] | None = None,
 ) -> UploadResult:
     """Catalog one upload and return the match plus dual playback frames."""
@@ -106,6 +110,7 @@ def process_upload(
     resolved_catalog_path = DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path
     match_pose_placeholder = False
     match_pose_player_id: str | None = None
+    lock_snapshot = None
     if fixture_mode():
         _stage("lock")
         pose = fixture_pose_arrays()
@@ -121,11 +126,14 @@ def process_upload(
     else:
         _require_live_artifacts()
         _stage("lock")
-        pose, fps, quality_flags, labels = _extract_upload_pose(
+        pose, fps, quality_flags, labels, lock_snapshot = _extract_upload_pose(
             video_bytes,
             filename,
             source_type,
             click_xy=click_xy,
+            click_frame=click_frame,
+            jersey_number=jersey_number,
+            team_color=team_color,
         )
         _stage("pose")
         match = None
@@ -149,6 +157,13 @@ def process_upload(
         processed_root=resolved_processed_root,
         catalog_path=resolved_catalog_path,
     )
+    if lock_snapshot is not None:
+        save_shooter_lock_snapshot(
+            record.meta.shot_id,
+            record.meta.run_id,
+            lock_snapshot,
+            processed_root=resolved_processed_root,
+        )
     if match is None:
         _stage("match")
         analyzed = analyze_shot(record, shooting_side=shooting_side)
@@ -263,21 +278,29 @@ def _extract_upload_pose(
     source_type: str,
     *,
     click_xy: tuple[float, float] | None = None,
-) -> tuple[dict[str, np.ndarray], float, tuple[str, ...], dict[str, str]]:
+    click_frame: int = 0,
+    jersey_number: int | None = None,
+    team_color: str | None = None,
+) -> tuple[
+    dict[str, np.ndarray], float, tuple[str, ...], dict[str, str], ShooterLockSnapshot | None
+]:
     suffix = Path(filename).suffix or ".mp4"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        pose, fps, quality_flags = extract_clip_pose(
+        pose, fps, quality_flags, lock_snapshot = extract_clip_pose(
             temp_path,
             source_type,
             click_xy=click_xy,
+            click_frame=click_frame,
+            jersey_number=jersey_number,
+            team_color=team_color,
         )
     finally:
         temp_path.unlink(missing_ok=True)
     labels = {"camera_view": _camera_view(pose["keypoints_2d"], pose["scores"])}
-    return pose, fps, quality_flags, labels
+    return pose, fps, quality_flags, labels, lock_snapshot
 
 
 def _camera_view(keypoints_2d: np.ndarray, scores: np.ndarray) -> str:

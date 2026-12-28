@@ -169,6 +169,10 @@ def _ingest_one_clip(
         shot_id=shot_id,
         source_type=sidecar.source_type,
         shooting_side=sidecar.shooting_side,
+        click_xy=sidecar.lock_cues.click_xy,
+        click_frame=sidecar.lock_cues.click_frame,
+        jersey_number=sidecar.lock_cues.jersey_number,
+        team_color=sidecar.lock_cues.team_color,
     )
     try:
         record = processor(library_clip, clip.video_path)

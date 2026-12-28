@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hoop_vision.data.schema import parse_source_type
+from hoop_vision.ingest.cues import LockCueError, LockCues, optional_lock_cues_from_mapping
 
 REQUIRED_FIELDS = (
     "player_id",
@@ -34,6 +35,7 @@ class InboxSidecar:
     license: str
     source_url: str
     provenance: str
+    lock_cues: LockCues = LockCues()
 
 
 def load_inbox_sidecar(path: Path, *, folder_player_id: str) -> InboxSidecar:
@@ -72,6 +74,10 @@ def _sidecar_from_mapping(payload: Mapping[str, object], *, folder_player_id: st
     provenance = _optional_text(payload.get("provenance"))
     if not source_url and not provenance:
         raise SidecarError("sidecar requires source_url or provenance")
+    try:
+        lock_cues = optional_lock_cues_from_mapping(dict(payload))
+    except LockCueError as exc:
+        raise SidecarError(str(exc)) from exc
     return InboxSidecar(
         player_id=player_id,
         player_name=player_name,
@@ -80,6 +86,7 @@ def _sidecar_from_mapping(payload: Mapping[str, object], *, folder_player_id: st
         license=license_text,
         source_url=source_url,
         provenance=provenance,
+        lock_cues=lock_cues,
     )
 
 

@@ -21,6 +21,13 @@ from hoop_vision.data.export import query_records
 from hoop_vision.data.paths import resolve_data_roots, resolve_library_root
 from hoop_vision.data.records import load_shot
 from hoop_vision.data.schema import SOURCE_TYPES
+from hoop_vision.ingest.cues import (
+    LockCueError,
+    parse_click_frame,
+    parse_click_xy,
+    parse_jersey_number,
+    parse_team_color,
+)
 from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
     PLAYERS_WEIGHTS_NAME,
@@ -70,6 +77,9 @@ def create_app() -> FastAPI:
         shooting_side: Annotated[str, Form()] = "right",
         click_x: Annotated[float | None, Form()] = None,
         click_y: Annotated[float | None, Form()] = None,
+        click_frame: Annotated[int | None, Form()] = None,
+        jersey_number: Annotated[int | None, Form()] = None,
+        team_color: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
         """Queue a single-flight upload job."""
         body = await file.read()
@@ -79,9 +89,13 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="invalid source_type")
         if shooting_side not in SHOOTING_SIDES:
             raise HTTPException(status_code=400, detail="invalid shooting_side")
-        click_xy = None
-        if click_x is not None and click_y is not None:
-            click_xy = (float(click_x), float(click_y))
+        try:
+            click_xy = parse_click_xy(click_x, click_y)
+            frame_index = parse_click_frame(click_frame)
+            jersey = parse_jersey_number(jersey_number)
+            team = parse_team_color(team_color)
+        except LockCueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         processed_root, catalog_path = resolve_data_roots()
         filename = file.filename or "upload.mp4"
         job = jobs.try_start_job(
@@ -90,6 +104,9 @@ def create_app() -> FastAPI:
             source_type=source_type,
             shooting_side=shooting_side,
             click_xy=click_xy,
+            click_frame=frame_index,
+            jersey_number=jersey,
+            team_color=team,
             processed_root=processed_root,
             catalog_path=catalog_path,
         )
@@ -173,14 +190,28 @@ def create_app() -> FastAPI:
         return Response(content=jpeg, media_type="image/jpeg")
 
     @app.post("/preview")
-    async def preview_upload(file: Annotated[UploadFile, File()]) -> Response:
-        """Return a JPEG of the first frame from an uploaded video."""
+    async def preview_upload(
+        file: Annotated[UploadFile, File()],
+        frame: Annotated[int | None, Form()] = None,
+    ) -> Response:
+        """Return a JPEG of one frame from an uploaded video."""
         body = await file.read()
         try:
-            jpeg = jpeg_from_video_bytes(body, filename=file.filename or "clip.mp4")
+            frame_index = parse_click_frame(frame)
+            jpeg, frame_count = jpeg_from_video_bytes(
+                body,
+                filename=file.filename or "clip.mp4",
+                frame_index=frame_index,
+            )
+        except LockCueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return Response(content=jpeg, media_type="image/jpeg")
+        return Response(
+            content=jpeg,
+            media_type="image/jpeg",
+            headers={"X-Frame-Count": str(frame_count)},
+        )
 
     @app.get("/library")
     def get_library() -> dict[str, object]:

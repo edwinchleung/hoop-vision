@@ -63,9 +63,14 @@ def test_extract_clip_pose_applies_quality_flags(
         lambda _path: ([frame] * FRAME_COUNT, 30.0),
     )
     crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
+    from hoop_vision.ingest.clip_lock import ClipLockResult
+
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.lock_and_crop_frames",
-        lambda *_args, **_kwargs: [crop] * FRAME_COUNT,
+        "hoop_vision.pose.clip.lock_clip",
+        lambda *_args, **_kwargs: ClipLockResult(
+            crop_boxes=[crop] * FRAME_COUNT,
+            snapshot=None,
+        ),
     )
     monkeypatch.setattr("hoop_vision.pose.clip.load_rtmw3d", lambda: object())
     monkeypatch.setattr(
@@ -85,7 +90,7 @@ def test_extract_clip_pose_applies_quality_flags(
 
     monkeypatch.setattr("hoop_vision.pose.clip.extract_pose_in_roi", fake_pose)
 
-    pose, fps, flags = extract_clip_pose(video_path, "phone")
+    pose, fps, flags, _snapshot = extract_clip_pose(video_path, "phone")
 
     assert fps == 30.0
     assert pose["keypoints_3d"].shape == (FRAME_COUNT, JOINT_COUNT, 3)

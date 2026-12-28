@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hoop_vision.ingest.clip_lock import lock_and_crop_frames
+from hoop_vision.ingest.clip_lock import ShooterLockSnapshot, lock_clip
 from hoop_vision.ingest.detect import BasketballDetector
 from hoop_vision.pose.extract import (
     estimate_crop_pose,
@@ -25,20 +25,27 @@ def extract_clip_pose(
     source_type: str,
     *,
     click_xy: tuple[float, float] | None = None,
+    click_frame: int = 0,
+    jersey_number: int | None = None,
+    team_color: str | None = None,
     detector: BasketballDetector | None = None,
     pose_model: object | None = None,
-) -> tuple[dict[str, np.ndarray], float, tuple[str, ...]]:
+) -> tuple[dict[str, np.ndarray], float, tuple[str, ...], ShooterLockSnapshot | None]:
     """Lock the shooter, extract RTMW3D pose, smooth joints, and score quality."""
     frames, fps = read_video_frames(video_path)
     height, width = frames[0].shape[:2]
-    crop_boxes = lock_and_crop_frames(
+    lock = lock_clip(
         frames,
         source_type,
         width,
         height,
         click_xy=click_xy,
+        click_frame=click_frame,
+        jersey_number=jersey_number,
+        team_color=team_color,
         detector=detector,
     )
+    crop_boxes = lock.crop_boxes
     model = pose_model if pose_model is not None else load_rtmw3d()
 
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -58,4 +65,4 @@ def extract_clip_pose(
         "keypoints_3d_smooth": smooth_joints(keypoints_3d),
         "keypoints_2d_smooth": smooth_joints(keypoints_2d),
     }
-    return pose, float(fps), tuple(flags)
+    return pose, float(fps), tuple(flags), lock.snapshot

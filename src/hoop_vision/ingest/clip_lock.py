@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
+
 import numpy as np
 
-from hoop_vision.ingest.broadcast import lock_broadcast_shooter, track_people
+from hoop_vision.ingest.broadcast import BroadcastTrack, lock_broadcast_shooter, track_people
 from hoop_vision.ingest.crop import crop_shooter_boxes
 from hoop_vision.ingest.detect import (
     BallBox,
@@ -16,10 +19,30 @@ from hoop_vision.ingest.detect import (
 )
 from hoop_vision.ingest.identity import JerseyVote
 from hoop_vision.ingest.jersey import read_jersey_number, try_load_jersey_reader
-from hoop_vision.ingest.phone import PersonBox, lock_phone_shooter
+from hoop_vision.ingest.phone import PersonBox, PhoneTrack, lock_phone_shooter, save_track_sidecar
 from hoop_vision.ingest.team_color import label_team_colors_clip
 from hoop_vision.ingest.track import track_players
 from hoop_vision.ingest.tracked import TrackedPerson
+
+
+@dataclass(frozen=True, slots=True)
+class ShooterLockSnapshot:
+    """Locked shooter track metadata for optional track.json persistence."""
+
+    shooter_boxes: list[PersonBox]
+    track_ids: list[int]
+    source_type: str
+    jersey_number: int | None = None
+    identity_uncertain: tuple[bool, ...] | None = None
+    team_color: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClipLockResult:
+    """Crop boxes plus optional shooter lock snapshot."""
+
+    crop_boxes: list[PersonBox]
+    snapshot: ShooterLockSnapshot | None
 
 
 def lock_and_crop_frames(
@@ -31,15 +54,43 @@ def lock_and_crop_frames(
     click_xy: tuple[float, float] | None = None,
     click_frame: int = 0,
     jersey_number: int | None = None,
+    team_color: str | None = None,
     detector: BasketballDetector | None = None,
 ) -> list[PersonBox]:
     """Detect, lock, and crop the shooter across a clip."""
+    result = lock_clip(
+        frames,
+        source_type,
+        frame_width,
+        frame_height,
+        click_xy=click_xy,
+        click_frame=click_frame,
+        jersey_number=jersey_number,
+        team_color=team_color,
+        detector=detector,
+    )
+    return result.crop_boxes
+
+
+def lock_clip(
+    frames: list[np.ndarray],
+    source_type: str,
+    frame_width: int,
+    frame_height: int,
+    *,
+    click_xy: tuple[float, float] | None = None,
+    click_frame: int = 0,
+    jersey_number: int | None = None,
+    team_color: str | None = None,
+    detector: BasketballDetector | None = None,
+) -> ClipLockResult:
+    """Detect, lock, crop, and return optional shooter lock metadata."""
     loaded = detector if detector is not None else load_basketball_detector()
     detections, balls, tracked = _collect_tracks(frames, loaded, source_type)
     team_labels = label_team_colors_clip(frames, tracked)
     jersey_reads = _collect_jersey_reads(frames, tracked, jersey_number=jersey_number)
     if source_type == "broadcast":
-        locked = lock_broadcast_shooter(
+        track = lock_broadcast_shooter(
             detections,
             balls,
             click_xy=click_xy,
@@ -48,9 +99,9 @@ def lock_and_crop_frames(
             tracked_frames=tracked,
             per_frame_team_labels=team_labels,
             per_frame_jersey_reads=jersey_reads,
-        ).boxes
+        )
     else:
-        locked = lock_phone_shooter(
+        track = lock_phone_shooter(
             detections,
             click_xy=click_xy,
             click_frame=click_frame,
@@ -58,8 +109,57 @@ def lock_and_crop_frames(
             tracked_frames=tracked,
             per_frame_team_labels=team_labels,
             per_frame_jersey_reads=jersey_reads,
-        ).boxes
-    return crop_shooter_boxes(locked, frame_width, frame_height)
+        )
+    locked = track.boxes
+    crop_boxes = crop_shooter_boxes(locked, frame_width, frame_height)
+    snapshot = _snapshot_from_track(
+        track,
+        source_type=source_type,
+        jersey_number=jersey_number,
+        team_color=team_color,
+    )
+    return ClipLockResult(crop_boxes=crop_boxes, snapshot=snapshot)
+
+
+def save_shooter_lock_snapshot(
+    shot_id: str,
+    run_id: str,
+    snapshot: ShooterLockSnapshot,
+    *,
+    processed_root: Path | None = None,
+) -> Path:
+    """Persist shooter lock boxes for one processed run."""
+    return save_track_sidecar(
+        shot_id,
+        run_id,
+        snapshot.shooter_boxes,
+        snapshot.track_ids,
+        source_type=snapshot.source_type,
+        processed_root=processed_root,
+        jersey_number=snapshot.jersey_number,
+        identity_uncertain=snapshot.identity_uncertain,
+        team_color=snapshot.team_color,
+    )
+
+
+def _snapshot_from_track(
+    track: PhoneTrack | BroadcastTrack,
+    *,
+    source_type: str,
+    jersey_number: int | None,
+    team_color: str | None,
+) -> ShooterLockSnapshot:
+    uncertain: tuple[bool, ...] | None = None
+    if track.identity is not None:
+        uncertain = tuple(track.identity.metadata.identity_uncertain)
+    return ShooterLockSnapshot(
+        shooter_boxes=track.boxes,
+        track_ids=track.track_ids,
+        source_type=source_type,
+        jersey_number=jersey_number,
+        identity_uncertain=uncertain,
+        team_color=team_color,
+    )
 
 
 def _collect_tracks(

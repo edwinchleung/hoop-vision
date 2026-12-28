@@ -29,6 +29,9 @@ class UploadJob:
     source_type: str = "phone"
     shooting_side: str = "right"
     click_xy: tuple[float, float] | None = None
+    click_frame: int = 0
+    jersey_number: int | None = None
+    team_color: str | None = None
     processed_root: Path | None = None
     catalog_path: Path | None = None
 
@@ -50,6 +53,9 @@ class UploadJobManager:
         source_type: str,
         shooting_side: str,
         click_xy: tuple[float, float] | None,
+        click_frame: int,
+        jersey_number: int | None,
+        team_color: str | None,
         processed_root: Path,
         catalog_path: Path,
     ) -> UploadJob | None:
@@ -64,6 +70,9 @@ class UploadJobManager:
             source_type=source_type,
             shooting_side=shooting_side,
             click_xy=click_xy,
+            click_frame=click_frame,
+            jersey_number=jersey_number,
+            team_color=team_color,
             processed_root=processed_root,
             catalog_path=catalog_path,
         )
@@ -108,6 +117,9 @@ class UploadJobManager:
                 source_type=job.source_type,
                 shooting_side=job.shooting_side,
                 click_xy=job.click_xy,
+                click_frame=job.click_frame,
+                jersey_number=job.jersey_number,
+                team_color=job.team_color,
                 on_stage=on_stage,
             )
             job.result = upload_result_payload(upload)

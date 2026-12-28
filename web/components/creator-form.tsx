@@ -43,25 +43,42 @@ const SIDE_OPTIONS = [
 type PreviewState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "ready"; url: string; naturalWidth: number; naturalHeight: number }
+  | {
+      status: "ready";
+      url: string;
+      naturalWidth: number;
+      naturalHeight: number;
+      frameCount: number;
+    }
   | { status: "error"; message: string };
 
-async function fetchPreview(file: File): Promise<{
+async function fetchPreview(
+  file: File,
+  frameIndex: number,
+): Promise<{
   url: string;
   naturalWidth: number;
   naturalHeight: number;
+  frameCount: number;
 }> {
   const form = new FormData();
   form.append("file", file, file.name);
+  form.append("frame", String(frameIndex));
   const response = await fetch("/api/preview", { method: "POST", body: form });
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(detail || "Preview unavailable for this clip.");
   }
+  const frameCountHeader = response.headers.get("x-frame-count");
+  const frameCount = frameCountHeader ? Number(frameCountHeader) : 1;
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const dimensions = await loadImageSize(url);
-  return { url, ...dimensions };
+  return {
+    url,
+    ...dimensions,
+    frameCount: Number.isFinite(frameCount) && frameCount > 0 ? frameCount : 1,
+  };
 }
 
 function loadImageSize(url: string): Promise<{
@@ -88,6 +105,8 @@ async function startUpload(input: {
   sourceType: SourceType;
   shootingSide: ShootingSide;
   click: NaturalPoint | null;
+  clickFrame: number;
+  jerseyNumber: string;
 }): Promise<string> {
   const form = new FormData();
   form.append("file", input.file, input.file.name);
@@ -96,6 +115,11 @@ async function startUpload(input: {
   if (input.click) {
     form.append("click_x", String(input.click.x));
     form.append("click_y", String(input.click.y));
+    form.append("click_frame", String(input.clickFrame));
+  }
+  const jerseyText = input.jerseyNumber.trim();
+  if (jerseyText !== "") {
+    form.append("jersey_number", jerseyText);
   }
   const response = await fetch("/api/uploads", { method: "POST", body: form });
   if (response.status === 409) {
@@ -137,7 +161,9 @@ export function CreatorForm() {
   const [shootingSide, setShootingSide] = useState<ShootingSide>("right");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
+  const [previewFrame, setPreviewFrame] = useState(0);
   const [click, setClick] = useState<NaturalPoint | null>(null);
+  const [jerseyNumber, setJerseyNumber] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
 
@@ -154,6 +180,8 @@ export function CreatorForm() {
         return { status: "idle" };
       });
       setClick(null);
+      setPreviewFrame(0);
+      setJerseyNumber("");
       setSubmitError(null);
       setJobId(null);
       if (next) {
@@ -169,7 +197,7 @@ export function CreatorForm() {
       return;
     }
     let cancelled = false;
-    void fetchPreview(file)
+    void fetchPreview(file, previewFrame)
       .then((data) => {
         if (!cancelled) {
           setPreview({ status: "ready", ...data });
@@ -187,7 +215,7 @@ export function CreatorForm() {
     return () => {
       cancelled = true;
     };
-  }, [file]);
+  }, [file, previewFrame]);
 
   useEffect(() => {
     return () => {
@@ -316,9 +344,34 @@ export function CreatorForm() {
               naturalHeight={preview.naturalHeight}
               click={click}
               onClickPoint={setClick}
+              frameIndex={previewFrame}
+              frameCount={preview.frameCount}
+              onFrameIndexChange={(nextFrame) => {
+                setPreviewFrame(nextFrame);
+                setClick(null);
+              }}
               needsClickHint={lockClickRequired}
             />
           ) : null}
+
+          <div className="flex max-w-xs flex-col gap-1">
+            <label htmlFor="jersey-number" className="text-sm font-medium text-ink">
+              Jersey number (optional)
+            </label>
+            <input
+              id="jersey-number"
+              type="number"
+              min={0}
+              max={99}
+              inputMode="numeric"
+              placeholder="0–99"
+              value={jerseyNumber}
+              onChange={(event) => {
+                setJerseyNumber(event.target.value);
+              }}
+              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
+            />
+          </div>
 
           <h2 id="playback-heading" className="sr-only">
             Playback results
@@ -339,6 +392,8 @@ export function CreatorForm() {
                 sourceType,
                 shootingSide,
                 click,
+                clickFrame: previewFrame,
+                jerseyNumber,
               });
             }}
             className="w-full sm:w-auto"

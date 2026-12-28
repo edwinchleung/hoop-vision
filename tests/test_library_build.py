@@ -64,7 +64,7 @@ def _stub_library_clip_pose(monkeypatch: pytest.MonkeyPatch) -> None:
         _video_path: Path,
         _source_type: str,
         **_kwargs: object,
-    ) -> tuple[dict[str, np.ndarray], float, tuple[str, ...]]:
+    ) -> tuple[dict[str, np.ndarray], float, tuple[str, ...], None]:
         keypoints_3d = np.zeros((FRAME_COUNT, JOINT_COUNT, 3), dtype=np.float32)
         keypoints_2d = _jumpshot_joints()
         keypoints_3d[:, :, :2] = keypoints_2d
@@ -78,7 +78,7 @@ def _stub_library_clip_pose(monkeypatch: pytest.MonkeyPatch) -> None:
             "keypoints_3d_smooth": keypoints_3d.copy(),
             "keypoints_2d_smooth": keypoints_2d.copy(),
         }
-        return pose, 30.0, ()
+        return pose, 30.0, (), None
 
     monkeypatch.setattr("hoop_vision.match.build.extract_clip_pose", fake_extract_clip_pose)
     monkeypatch.setattr(
@@ -291,9 +291,14 @@ def test_process_library_clip_resolves_hoop_data_root(
         lambda _path: ([frame] * FRAME_COUNT, 30.0),
     )
     crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
+    from hoop_vision.ingest.clip_lock import ClipLockResult
+
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.lock_and_crop_frames",
-        lambda *_args, **_kwargs: [crop] * FRAME_COUNT,
+        "hoop_vision.pose.clip.lock_clip",
+        lambda *_args, **_kwargs: ClipLockResult(
+            crop_boxes=[crop] * FRAME_COUNT,
+            snapshot=None,
+        ),
     )
     monkeypatch.setattr("hoop_vision.pose.clip.load_rtmw3d", lambda: object())
     monkeypatch.setattr(

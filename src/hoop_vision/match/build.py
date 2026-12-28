@@ -14,12 +14,14 @@ from hoop_vision.data.schema import (
     ShotRecord,
     parse_source_type,
 )
+from hoop_vision.ingest.cues import LockCueError, optional_lock_cues_from_mapping
 from hoop_vision.ingest.detect import (
     BasketballDetector,
     load_basketball_detector,
     model_weight_hashes,
 )
 from hoop_vision.match.library import build_library_from_records
+from hoop_vision.ingest.clip_lock import save_shooter_lock_snapshot
 from hoop_vision.pose.clip import extract_clip_pose
 from hoop_vision.pose.extract import POSE_MODEL_ID, load_rtmw3d
 from hoop_vision.shot.features import analyze_shot, write_shot_features
@@ -38,6 +40,10 @@ class LibraryClip:
     shot_id: str
     source_type: str
     shooting_side: str
+    click_xy: tuple[float, float] | None = None
+    click_frame: int = 0
+    jersey_number: int | None = None
+    team_color: str | None = None
 
 
 def load_library_manifest(manifest_path: Path) -> list[LibraryClip]:
@@ -94,9 +100,13 @@ def process_library_clip(
         processed_root=processed_root,
         catalog_path=catalog_path,
     )
-    pose, fps, flags = extract_clip_pose(
+    pose, fps, flags, lock_snapshot = extract_clip_pose(
         video_path,
         clip.source_type,
+        click_xy=clip.click_xy,
+        click_frame=clip.click_frame,
+        jersey_number=clip.jersey_number,
+        team_color=clip.team_color,
         detector=detector,
         pose_model=pose_model,
     )
@@ -118,6 +128,13 @@ def process_library_clip(
         processed_root=processed_dir,
         catalog_path=catalog_file,
     )
+    if lock_snapshot is not None:
+        save_shooter_lock_snapshot(
+            record.meta.shot_id,
+            record.meta.run_id,
+            lock_snapshot,
+            processed_root=processed_dir,
+        )
     loaded = load_shot(
         record.meta.shot_id,
         record.meta.run_id,
@@ -183,6 +200,10 @@ def _clip_from_mapping(payload: object) -> LibraryClip:
     if shooting_side not in {"right", "left"}:
         raise ValueError('shooting_side must be "right" or "left"')
     player_name = str(payload.get("player_name", player_id)).strip() or player_id
+    try:
+        cues = optional_lock_cues_from_mapping(dict(payload))
+    except LockCueError as exc:
+        raise ValueError(str(exc)) from exc
     return LibraryClip(
         player_id=player_id,
         player_name=player_name,
@@ -190,4 +211,8 @@ def _clip_from_mapping(payload: object) -> LibraryClip:
         shot_id=shot_id,
         source_type=source_type,
         shooting_side=shooting_side,
+        click_xy=cues.click_xy,
+        click_frame=cues.click_frame,
+        jersey_number=cues.jersey_number,
+        team_color=cues.team_color,
     )

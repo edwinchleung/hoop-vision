@@ -115,7 +115,7 @@ def load_broadcast_track(
     processed_root: Path | None = None,
 ) -> BroadcastTrack:
     """Read track.json for a broadcast lock run."""
-    boxes, track_ids = load_track_sidecar(
+    boxes, track_ids, _extras = load_track_sidecar(
         shot_id,
         run_id,
         processed_root=processed_root,

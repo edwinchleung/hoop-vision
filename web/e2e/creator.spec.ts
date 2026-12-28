@@ -131,11 +131,16 @@ test.describe("Creator fixture parity", () => {
           const body = init.body;
           (
             window as unknown as {
-              __hoopLastUploadClick?: { x: string; y: string };
+              __hoopLastUploadClick?: {
+                x: string;
+                y: string;
+                click_frame: string;
+              };
             }
           ).__hoopLastUploadClick = {
             x: String(body.get("click_x") ?? ""),
             y: String(body.get("click_y") ?? ""),
+            click_frame: String(body.get("click_frame") ?? ""),
           };
         }
         return originalFetch(input, init);
@@ -149,7 +154,7 @@ test.describe("Creator fixture parity", () => {
       buffer: mp4,
     });
     const preview = page.getByLabel(
-      "Click the shooter on the first frame preview",
+      "Click the shooter on the lock preview frame",
     );
     await expect(preview).toBeVisible({ timeout: 20_000 });
     await expect
@@ -195,7 +200,11 @@ test.describe("Creator fixture parity", () => {
     await page.waitForFunction(() => {
       const stored = (
         window as unknown as {
-          __hoopLastUploadClick?: { x: string; y: string };
+          __hoopLastUploadClick?: {
+            x: string;
+            y: string;
+            click_frame: string;
+          };
         }
       ).__hoopLastUploadClick;
       return Boolean(stored?.x && stored?.y);
@@ -203,7 +212,11 @@ test.describe("Creator fixture parity", () => {
     const click = await page.evaluate(() => {
       const stored = (
         window as unknown as {
-          __hoopLastUploadClick?: { x: string; y: string };
+          __hoopLastUploadClick?: {
+            x: string;
+            y: string;
+            click_frame: string;
+          };
         }
       ).__hoopLastUploadClick;
       if (!stored?.x || !stored?.y) {
@@ -212,10 +225,12 @@ test.describe("Creator fixture parity", () => {
       return {
         x: Number(stored.x),
         y: Number(stored.y),
+        click_frame: stored.click_frame,
       };
     });
     expect(Math.abs(click.x - expectedClick!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(click.y - expectedClick!.y)).toBeLessThanOrEqual(1);
+    expect(click.click_frame).toBe("0");
   });
 
   test("result page matches golden screenshot", async ({ page }) => {

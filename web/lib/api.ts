@@ -54,6 +54,10 @@ export async function proxyToFastAPI(
   if (upstreamType) {
     outHeaders.set("content-type", upstreamType);
   }
+  const frameCount = upstream.headers.get("x-frame-count");
+  if (frameCount) {
+    outHeaders.set("x-frame-count", frameCount);
+  }
 
   return new Response(upstream.body, {
     status: upstream.status,

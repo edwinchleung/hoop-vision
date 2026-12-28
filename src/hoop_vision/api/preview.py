@@ -13,18 +13,31 @@ from hoop_vision.data.schema import ShotRecord
 from hoop_vision.pose.extract import read_video_frames
 
 
-def jpeg_from_video_bytes(video_bytes: bytes, *, filename: str = "clip.mp4") -> bytes:
-    """Return a JPEG of the first decoded video frame."""
+def jpeg_from_video_bytes(
+    video_bytes: bytes,
+    *,
+    filename: str = "clip.mp4",
+    frame_index: int = 0,
+) -> tuple[bytes, int]:
+    """Return a JPEG for one decoded frame and the clip frame count."""
     if not video_bytes:
         raise ValueError("upload is empty")
+    if frame_index < 0:
+        raise ValueError("frame_index must be a non-negative integer")
     suffix = Path(filename).suffix or ".mp4"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
         frames, _fps = read_video_frames(temp_path)
-        return _encode_jpeg_bgr(frames[0])
+        if frame_index >= len(frames):
+            raise ValueError(
+                f"frame_index {frame_index} is out of range (clip has {len(frames)} frames)"
+            )
+        return _encode_jpeg_bgr(frames[frame_index]), len(frames)
     except (FileNotFoundError, ValueError) as exc:
+        if "frame_index" in str(exc):
+            raise
         raise ValueError("video is unreadable") from exc
     finally:
         temp_path.unlink(missing_ok=True)
