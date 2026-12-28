@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "uv run python .cursor/hooks/guard_forbidden.py",
+        "matcher": "\\bgit(\\.exe)?\\b.*\\b(add|commit)\\b"
+      }
+    ]
+  }
+}

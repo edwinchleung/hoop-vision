@@ -21,6 +21,14 @@ Read JSON reports under `artifacts/`. Do not scrape terminal color for the verdi
 4. Optional: `uv run python scripts/run_live_eval.py` when doctor reports live eval ready.
 5. Commit guards: never stage videos, weights, `.npz` dumps, secrets, populated catalogs, or `data/library/library.json`. Leave unrelated dirty files unstaged.
 
+Optional human install of the repo pre-commit hook (agents must not change git config):
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Cursor project hooks in `.cursor/hooks.json` deny `git add` and `git commit` when the command would stage never-commit paths. `data/library/manifest.json` is allowed.
+
 GitHub PRs merge on CPU CI. Live GPU eval is a local optional gate, not a merge blocker.
 
 ## What needs GPU or weights
