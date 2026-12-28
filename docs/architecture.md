@@ -1,0 +1,29 @@
+# Architecture
+
+HoopVision turns a jumpshot clip into a versioned shot record, then serves that record to the Next.js UI through FastAPI.
+
+## Pipeline
+
+```
+lock → crop → RTMW3D → dip/set/release → Base/Upper DTW → FastAPI → Next /api/*
+```
+
+1. **Lock** (`ingest/`): detect the shooter on phone or broadcast frames and keep a padded track.
+2. **Crop** (`ingest/`): stabilize a shooter ROI from the lock.
+3. **RTMW3D** (`pose/`): extract COCO-17 3D/2D joints on the crop, then smooth.
+4. **Phases** (`shot/`): detect dip, set, and release and compute kinematic features.
+5. **Match** (`match/`): compare Base and Upper Release motion to the NBA library with DTW. Matching uses shooting motion, not body ratios.
+6. **HTTP** (`api/`): FastAPI serves health, status, uploads, catalog, pose, and shot payloads.
+7. **UI** (`web/`): Next.js App Router pages call this app's `/api/*` routes; those handlers proxy to FastAPI.
+
+`app/` holds Jumpshot Creator pipeline and view helpers used by the API. `data/` loads and catalogs versioned records. `qa/` writes numeric visual reports and contact sheets. `versioning/` stamps `schema_version`, `pipeline_version`, model IDs/hashes, `git_sha`, and `run_id`. `harness/` holds agent doctor, verify, and live-eval helpers; thin CLIs live in `scripts/`.
+
+## Records
+
+Each processed shot is `data/processed/{shot_id}/{run_id}/` with `meta.json`, `pose.npz`, and `shot.json`. Reprocessing the same `shot_id` writes a new `run_id`. See [schema.md](schema.md).
+
+## Runtime
+
+Local host: FastAPI on port `8000`, Next.js on port `3000`. Compose publishes the web app on `HOOP_PORT` (default `8501`) and keeps API port `8000` inside the stack. The browser talks only to Next `/api/*`.
+
+Fixture UI (`HOOP_UI_FIXTURE=1`) skips live lock/pose/library. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. See [harness.md](harness.md) and [models.md](models.md).

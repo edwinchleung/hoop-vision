@@ -1,15 +1,15 @@
 # Deploy
 
-The GPU image runs FastAPI; the browser hits the Next.js `web` image, which proxies `/api/*` to the API. Config comes from environment variables. Secrets stay out of the images; copy `.env.example` to `.env` and never commit `.env`.
+The GPU image runs FastAPI; the browser hits the Next.js `web` image, which proxies `/api/*` to the API. Config comes from environment variables. Secrets stay out of the images; copy `.env.example` to `.env` and never commit `.env`. Compose loads `.env`. Host `scripts/run_api.py` does not; export variables in the shell for local FastAPI.
 
 | Variable | Role | Local default |
 |----------|------|----------------|
 | `HOOP_DATA_ROOT` | Shot data root | `data` on the host; `/data` in the GPU container |
 | `HOOP_MODEL_ROOT` | Model / weight cache | `data/models` on the host; `/models` in the GPU container |
-| `HOOP_DEVICE` | Inference device | `cuda` |
+| `HOOP_DEVICE` | Inference device | code default `cpu` when unset; `.env.example` and compose GPU stack use `cuda` |
 | `HOOP_PORT` | Web listen port (published to the host) | `8501` |
 | `HOOP_API_URL` | FastAPI base URL (set in compose for `web`: `http://api:8000`) | `http://127.0.0.1:8000` for local `pnpm dev` |
-| `HOOP_UI_FIXTURE` | Fixture UI without full library/weights | unset (live processing) |
+| `HOOP_UI_FIXTURE` | Fixture UI without full library/weights | unset (live processing); only exact `1` enables fixture |
 
 ## CPU test image
 
@@ -57,10 +57,11 @@ Copy-Item .env.example .env
 .\scripts\deploy_local.ps1 stop
 ```
 
-`start` brings up `api` and `web`, mounts `./src` and `./scripts` on `api` for local edits, and runs in the background. Rebuild after dependency or Dockerfile changes with `docker compose -f compose.app.yml build` (or `up --build`). UI-only edits need `docker compose -f compose.app.yml build web`. Equivalent Compose commands:
+`start` brings up `api` and `web`, mounts `./src` and `./scripts` on `api` for local edits, and runs in the background. After changing `HOOP_UI_FIXTURE` or `HOOP_DEVICE` in `.env`, recreate so containers pick up the new values. Rebuild after dependency or Dockerfile changes with `docker compose -f compose.app.yml build` (or `up --build`). UI-only edits need `docker compose -f compose.app.yml build web`. Equivalent Compose commands:
 
 ```bash
 docker compose -f compose.app.yml up -d
+docker compose -f compose.app.yml up -d --force-recreate
 docker compose -f compose.app.yml ps
 docker compose -f compose.app.yml down
 ```
@@ -78,7 +79,7 @@ uv run python scripts/run_api.py
 cd web && pnpm dev
 ```
 
-Set `HOOP_UI_FIXTURE=1` in `.env` or the shell to open the fixture UI without NBA clips or model weights. Live upload processing needs local weights under `HOOP_MODEL_ROOT` (`basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`) and `library.json` under the data library root (`data/library/library.json` on the host, `/data/library/library.json` in the container). See `docs/models.md`.
+Local Next listens on port `3000`; local FastAPI listens on port `8000`. Requires Node 24. The host API does not load `.env`. Set `HOOP_UI_FIXTURE=1` in the shell to open the fixture UI without NBA clips or model weights. Only the exact value `1` enables fixture mode. `HOOP_DEVICE` defaults to `cpu` in code unless set. Live upload processing needs local weights under `HOOP_MODEL_ROOT` (`basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`) and `library.json` under the data library root (`data/library/library.json` on the host, `/data/library/library.json` in the container). See `docs/models.md`.
 
 ### Library builder
 

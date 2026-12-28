@@ -24,7 +24,7 @@ alwaysApply: true
 
 ## CI expectation
 
-PRs should pass CPU CI: `uv sync`, Ruff, pytest. GPU eval is local and writes QA reports — not a merge blocker.
+PRs should pass CPU CI: `uv sync`, Ruff, pytest, plus the web job (Vitest, tsc, ESLint, Next build, Playwright). GPU/live eval remains local and is not a merge blocker.
 
 ## Example
 

@@ -7,8 +7,10 @@ alwaysApply: true
 
 ## Package SemVer
 
-- `pyproject.toml` / `hoop_vision.__version__` follow SemVer (`MAJOR.MINOR.PATCH`).
+- `pyproject.toml` / `hoop_vision.__version__` follow SemVer (`MAJOR.MINOR.PATCH`). Current package version is `0.1.0`.
 - User-visible behavior changes bump MINOR or MAJOR; fixes bump PATCH.
+- Package version and `PIPELINE_VERSION` are separate stamps. Current `PIPELINE_VERSION` is `0.4.0`. Do not retcon package SemVer to match the pipeline stamp.
+- `SCHEMA_VERSION` is integer `1`.
 
 ## Per-shot stamps (`meta.json`)
 
@@ -37,8 +39,8 @@ meta = {"player": "curry"}
 
 # Good — full provenance on every write
 meta = {
-    "schema_version": "1.0.0",
-    "pipeline_version": "0.2.0",
+    "schema_version": 1,
+    "pipeline_version": "0.4.0",
     "git_sha": current_git_sha(),
     "run_id": str(uuid4()),
     "models": {"pose": {"id": "rtmw3d-x", "hash": "abc123..."}},
