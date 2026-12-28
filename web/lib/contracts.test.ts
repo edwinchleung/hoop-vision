@@ -9,6 +9,7 @@ import {
   PosePayloadSchema,
   ShotDetailSchema,
   StatusSchema,
+  StoredMatchSchema,
   UploadResultSchema,
 } from "@/lib/contracts";
 import { matchArraysDifferFromUser } from "@/lib/match-playback";
@@ -114,6 +115,18 @@ describe("catalog and library schemas", () => {
         latest_run_id: null,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("StoredMatchSchema", () => {
+  it("accepts on-disk shot.json match without coaching deltas", () => {
+    const result = StoredMatchSchema.safeParse({
+      base_player_id: "curry",
+      upper_player_id: "booker",
+      base_distance: 0.12,
+      upper_distance: 0.18,
+    });
+    expect(result.success).toBe(true);
   });
 });
 

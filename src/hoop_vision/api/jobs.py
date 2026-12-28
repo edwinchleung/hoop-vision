@@ -95,6 +95,11 @@ class UploadJobManager:
             return
         job.status = "running"
         try:
+
+            def on_stage(stage: str) -> None:
+                if stage in {"upload", "lock", "pose", "match"}:
+                    job.stage = stage  # type: ignore[assignment]
+
             upload = process_upload(
                 job._bytes,
                 job._filename,
@@ -103,6 +108,7 @@ class UploadJobManager:
                 source_type=job.source_type,
                 shooting_side=job.shooting_side,
                 click_xy=job.click_xy,
+                on_stage=on_stage,
             )
             job.result = upload_result_payload(upload)
             job.status = "succeeded"

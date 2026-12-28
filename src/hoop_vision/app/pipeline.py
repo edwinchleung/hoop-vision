@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from hoop_vision.app.view import (
+    align_match_pose_to_user,
     dual_playback_frames,
     fixture_match_result,
     overlay_frames,
@@ -57,7 +58,9 @@ class UploadResult:
     match_frames: np.ndarray
     quality_flags: tuple[str, ...]
     labels: dict[str, str]
+    phases: dict[str, int]
     match_pose_placeholder: bool = False
+    match_pose_player_id: str | None = None
     match_keypoints_2d: np.ndarray | None = None
     match_scores: np.ndarray | None = None
 
@@ -87,15 +90,24 @@ def process_upload(
     source_type: str = "phone",
     shooting_side: str = "right",
     click_xy: tuple[float, float] | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> UploadResult:
     """Catalog one upload and return the match plus dual playback frames."""
     if not video_bytes:
         raise ValueError("upload is empty")
+
+    def _stage(name: str) -> None:
+        if on_stage is not None:
+            on_stage(name)
+
+    _stage("upload")
     resolved_shot_id = shot_id if shot_id is not None else _shot_id_from_filename(filename)
     resolved_processed_root = DEFAULT_PROCESSED_ROOT if processed_root is None else processed_root
     resolved_catalog_path = DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path
     match_pose_placeholder = False
+    match_pose_player_id: str | None = None
     if fixture_mode():
+        _stage("lock")
         pose = fixture_pose_arrays()
         match_pose = fixture_match_pose_arrays()
         quality_flags = FIXTURE_QUALITY_FLAGS
@@ -104,14 +116,18 @@ def process_upload(
         match = fixture_match_result()
         model_ids = FIXTURE_MODEL_IDS
         model_hashes = FIXTURE_MODEL_HASHES
+        match_pose_player_id = match.upper_player_id
+        _stage("pose")
     else:
         _require_live_artifacts()
+        _stage("lock")
         pose, fps, quality_flags, labels = _extract_upload_pose(
             video_bytes,
             filename,
             source_type,
             click_xy=click_xy,
         )
+        _stage("pose")
         match = None
         match_pose = None
         match_pose_placeholder = True
@@ -134,6 +150,7 @@ def process_upload(
         catalog_path=resolved_catalog_path,
     )
     if match is None:
+        _stage("match")
         analyzed = analyze_shot(record, shooting_side=shooting_side)
         library = load_library(resolve_library_root())
         match = match_shot(analyzed.base_features, analyzed.upper_features, library)
@@ -144,16 +161,18 @@ def process_upload(
             catalog_path=resolved_catalog_path,
         )
         if loaded_pose is not None:
-            match_joints, match_score_arr = loaded_pose
+            player_id, match_joints, match_score_arr = loaded_pose
             match_pose = {
                 "keypoints_2d": match_joints,
                 "scores": match_score_arr,
             }
+            match_pose_player_id = player_id
             match_pose_placeholder = False
         phases = analyzed.phases
         base_features = analyzed.base_features
         upper_features = analyzed.upper_features
     else:
+        _stage("match")
         phases = {}
         base_features = {}
         upper_features = {}
@@ -191,8 +210,17 @@ def process_upload(
             shooting_side=shooting_side,
             dtw_path=match.upper_dtw_path,
         )
-    match_keypoints_2d = None if match_pose is None else match_pose["keypoints_2d"]
-    match_scores = None if match_pose is None else match_pose["scores"]
+    match_keypoints_2d = None
+    match_scores = None
+    if match_pose is not None:
+        match_keypoints_2d, match_scores = align_match_pose_to_user(
+            joints,
+            match_pose["keypoints_2d"],
+            match_pose["scores"],
+            shooting_side=shooting_side,
+            dtw_path=match.upper_dtw_path,
+        )
+    phase_indexes = {key: int(value) for key, value in phases.items()}
     return UploadResult(
         record=record,
         match=match,
@@ -200,7 +228,9 @@ def process_upload(
         match_frames=match_frames,
         quality_flags=tuple(quality_flags),
         labels=dict(labels),
+        phases=phase_indexes,
         match_pose_placeholder=match_pose_placeholder,
+        match_pose_player_id=match_pose_player_id,
         match_keypoints_2d=match_keypoints_2d,
         match_scores=match_scores,
     )

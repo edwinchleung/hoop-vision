@@ -14,6 +14,7 @@ from hoop_vision.app.pipeline import (
     process_upload,
 )
 from hoop_vision.app.view import (
+    align_match_pose_to_user,
     aligned_match_indexes,
     coaching_notes,
     composite_card,
@@ -172,6 +173,40 @@ def test_process_upload_writes_catalog_record(
     assert loaded.keypoints_2d.shape[1] == 17
 
 
+def test_align_match_pose_to_user_matches_frame_count() -> None:
+    """Aligned match arrays share the user clip frame count."""
+    user = fixture_pose_arrays()["keypoints_2d"]
+    match = fixture_match_pose_arrays()["keypoints_2d"][:4]
+    match_scores = fixture_match_pose_arrays()["scores"][:4]
+    aligned_joints, aligned_scores = align_match_pose_to_user(
+        user,
+        match,
+        match_scores,
+        shooting_side="right",
+        dtw_path=fixture_match_result().upper_dtw_path,
+    )
+    assert aligned_joints.shape[0] == user.shape[0]
+    assert aligned_scores.shape[0] == user.shape[0]
+
+
+def test_process_upload_emits_pipeline_stages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fixture uploads report upload, lock, pose, and match stages."""
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    stages: list[str] = []
+    process_upload(
+        b"fixture-bytes",
+        "clip.mp4",
+        processed_root=tmp_path / "processed",
+        catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        shot_id="upload-stages",
+        on_stage=stages.append,
+    )
+    assert stages == ["upload", "lock", "pose", "match"]
+
+
 def test_process_upload_returns_fixture_match_and_playback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -190,6 +225,9 @@ def test_process_upload_returns_fixture_match_and_playback(
     assert result.user_frames.shape[0] == result.match_frames.shape[0]
     assert result.user_frames.shape[0] > 0
     assert not result.match_pose_placeholder
+    assert result.match_pose_player_id == "booker"
+    assert result.match_keypoints_2d is not None
+    assert result.match_keypoints_2d.shape[0] == result.record.meta.frame_count
     assert not np.array_equal(result.user_frames, result.match_frames)
 
 

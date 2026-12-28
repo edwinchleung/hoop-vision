@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +12,14 @@ from hoop_vision.data.playback import pose_playback_arrays
 from hoop_vision.data.records import list_shots, load_shot
 from hoop_vision.data.schema import DEFAULT_CATALOG_PATH, DEFAULT_PROCESSED_ROOT
 
-_CATALOG_LOAD_ERRORS = (FileNotFoundError, OSError, ValueError, KeyError, json.JSONDecodeError)
+_CATALOG_LOAD_ERRORS = (
+    FileNotFoundError,
+    OSError,
+    ValueError,
+    KeyError,
+    json.JSONDecodeError,
+    zipfile.BadZipFile,
+)
 
 
 def latest_catalog_for_player(
@@ -37,7 +45,7 @@ def load_catalog_match_pose(
     *,
     processed_root: Path | None = None,
     catalog_path: Path | None = None,
-) -> tuple[np.ndarray, np.ndarray] | None:
+) -> tuple[str, np.ndarray, np.ndarray] | None:
     """Load 2d joints and scores for upper then base player catalog runs when present."""
     root = DEFAULT_PROCESSED_ROOT if processed_root is None else Path(processed_root)
     for player_id in (upper_player_id, base_player_id):
@@ -54,5 +62,5 @@ def load_catalog_match_pose(
         except _CATALOG_LOAD_ERRORS:
             continue
         joints, scores, _ = pose_playback_arrays(record)
-        return joints, scores
+        return player_id, joints, scores
     return None

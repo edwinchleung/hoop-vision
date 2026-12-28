@@ -58,6 +58,8 @@ def upload_result_payload(result: UploadResult) -> dict[str, object]:
         "labels": dict(result.labels),
         "warning": warning,
         "match_pose_placeholder": result.match_pose_placeholder,
+        "match_pose_player_id": result.match_pose_player_id,
+        "phases": dict(result.phases),
         "fps": float(record.meta.fps),
         "keypoints_2d": ndarray_to_nested_list(joints),
         "scores": ndarray_to_nested_list(scores),

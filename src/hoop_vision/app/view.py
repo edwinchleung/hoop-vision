@@ -112,6 +112,26 @@ def dual_playback_frames(
     return user_frames, match_frames[match_indexes]
 
 
+def align_match_pose_to_user(
+    user_keypoints_2d: np.ndarray,
+    match_keypoints_2d: np.ndarray,
+    match_scores: np.ndarray,
+    *,
+    shooting_side: str = "right",
+    dtw_path: Sequence[tuple[int, int]] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Resample match joints and scores onto the user frame timeline."""
+    match_indexes = aligned_match_indexes(
+        user_keypoints_2d,
+        match_keypoints_2d,
+        shooting_side=shooting_side,
+        dtw_path=dtw_path,
+    )
+    joints = np.asarray(match_keypoints_2d, dtype=np.float32)[match_indexes]
+    scores = np.asarray(match_scores, dtype=np.float32)[match_indexes]
+    return joints, scores
+
+
 def aligned_match_indexes(
     user_keypoints_2d: np.ndarray,
     match_keypoints_2d: np.ndarray,

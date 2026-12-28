@@ -17,6 +17,7 @@ type PosePlaybackDualProps = {
   keypoints: Keypoints2D;
   scores: number[][];
   fps: number;
+  phases?: Record<string, number>;
   matchPosePlaceholder: boolean;
   matchLabel: string;
   matchKeypoints: Keypoints2D | null;
@@ -28,12 +29,14 @@ type PosePlaybackSingleProps = {
   keypoints: Keypoints2D;
   scores: number[][];
   fps: number;
+  phases?: Record<string, number>;
 };
 
 type PosePlaybackProps = PosePlaybackDualProps | PosePlaybackSingleProps;
 
 export function PosePlayback(props: PosePlaybackProps) {
   const { keypoints, scores, fps } = props;
+  const phases = props.phases;
   const single = props.variant === "single";
   const matchPosePlaceholder = single ? true : props.matchPosePlaceholder;
   const matchLabel = single ? "" : props.matchLabel;
@@ -177,7 +180,7 @@ export function PosePlayback(props: PosePlaybackProps) {
                 Match pose unavailable
               </p>
               <p className="mt-1 text-xs text-court-muted">
-                Library match skeleton loads in a later release.
+                No cataloged library pose for this match.
               </p>
             </div>
           )
@@ -198,24 +201,79 @@ export function PosePlayback(props: PosePlaybackProps) {
         >
           {playing ? "Pause" : "Play"}
         </button>
-        <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-xs text-court-muted">
-          <span className="sr-only">Scrub playback frame</span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, frameCount - 1)}
-            value={frameIndex}
-            onChange={(event) => {
-              setFrameIndex(Number(event.target.value));
-            }}
-            className="w-full accent-court-accent"
-          />
-          <span className="font-mono tabular-nums">
-            {frameIndex + 1}/{frameCount}
-          </span>
-        </label>
+        <PhaseScrubber
+          frameIndex={frameIndex}
+          frameCount={frameCount}
+          phases={phases}
+          onFrameIndexChange={setFrameIndex}
+        />
       </div>
     </section>
+  );
+}
+
+const PHASE_TICK_LABELS: ReadonlyArray<{ key: string; title: string }> = [
+  { key: "dip", title: "Dip" },
+  { key: "set", title: "Set" },
+  { key: "release", title: "Release" },
+];
+
+function PhaseScrubber({
+  frameIndex,
+  frameCount,
+  phases,
+  onFrameIndexChange,
+}: {
+  frameIndex: number;
+  frameCount: number;
+  phases?: Record<string, number>;
+  onFrameIndexChange: (index: number) => void;
+}) {
+  const maxIndex = Math.max(0, frameCount - 1);
+  const ticks = PHASE_TICK_LABELS.flatMap(({ key, title }) => {
+    const value = phases?.[key];
+    if (value === undefined || !Number.isFinite(value)) {
+      return [];
+    }
+    const index = Math.min(maxIndex, Math.max(0, Math.round(value)));
+    const positionPct = maxIndex > 0 ? (index / maxIndex) * 100 : 0;
+    return [{ key, title, index, positionPct }];
+  });
+
+  return (
+    <label className="flex min-w-[12rem] flex-1 items-center gap-2 text-xs text-court-muted">
+      <span className="sr-only">Scrub playback frame</span>
+      <div className="relative w-full">
+        {ticks.length > 0 ? (
+          <div
+            className="pointer-events-none absolute inset-x-0 top-1/2 z-0 h-0 -translate-y-1/2"
+            aria-hidden
+          >
+            {ticks.map((tick) => (
+              <span
+                key={tick.key}
+                title={tick.title}
+                className="absolute bottom-0 h-2 w-0.5 -translate-x-1/2 rounded-full bg-court-accent/80"
+                style={{ left: `${tick.positionPct}%` }}
+              />
+            ))}
+          </div>
+        ) : null}
+        <input
+          type="range"
+          min={0}
+          max={maxIndex}
+          value={frameIndex}
+          onChange={(event) => {
+            onFrameIndexChange(Number(event.target.value));
+          }}
+          className="relative z-[1] w-full accent-court-accent"
+        />
+      </div>
+      <span className="font-mono tabular-nums">
+        {frameIndex + 1}/{frameCount}
+      </span>
+    </label>
   );
 }
 

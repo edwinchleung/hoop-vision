@@ -42,7 +42,7 @@ export const CatalogListSchema = z.object({
 
 const featureMapSchema = z.record(
   z.string(),
-  z.union([z.number(), z.string(), z.boolean()]),
+  z.union([z.number(), z.string(), z.boolean(), z.array(z.number())]),
 );
 
 export const ShotDetailSchema = CatalogRowSchema.extend({
@@ -135,6 +135,16 @@ export const MatchResultSchema = z.object({
 
 export type MatchResult = z.infer<typeof MatchResultSchema>;
 
+/** Match ids and distances as stored on disk in shot.json (no coaching deltas). */
+export const StoredMatchSchema = z.object({
+  base_player_id: z.string(),
+  upper_player_id: z.string(),
+  base_distance: z.number(),
+  upper_distance: z.number(),
+});
+
+export type StoredMatch = z.infer<typeof StoredMatchSchema>;
+
 export const UploadResultSchema = z.object({
   shot_id: z.string(),
   run_id: z.string(),
@@ -143,6 +153,8 @@ export const UploadResultSchema = z.object({
   labels: z.record(z.string(), z.string()),
   warning: z.string().nullable(),
   match_pose_placeholder: z.boolean(),
+  match_pose_player_id: z.string().nullable(),
+  phases: z.record(z.string(), z.number()),
   fps: z.number(),
   keypoints_2d: poseFrameSchema,
   scores: scoreFrameSchema,
@@ -214,6 +226,8 @@ export const FIXTURE_UPLOAD_RESULT: UploadResult = {
   labels: { camera_view: "sideline" },
   warning: "This clip may be unscorable.",
   match_pose_placeholder: false,
+  match_pose_player_id: "booker",
+  phases: { dip: 1, set: 3, release: 5 },
   fps: 30,
   keypoints_2d: Array.from({ length: 8 }, () =>
     Array.from({ length: 17 }, (_, joint) => [joint * 4, joint * 3] as [number, number]),

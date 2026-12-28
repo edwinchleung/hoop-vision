@@ -2,7 +2,7 @@
 
 ## 0.3.0 — Unreleased
 
-Pipeline version `0.3.0`. Next.js product UI (Creator, History, Library, Settings) proxies to FastAPI. Fixture and live upload flows share the HTTP API; dual pose playback uses fixture or library match skeletons. Docker compose splits GPU FastAPI (`api`) and Next.js (`web`). Playwright UI goldens and Vitest unit tests live under `web/`; Streamlit Jumpshot Creator is retired.
+Pipeline version `0.3.0`. Next.js product UI (Creator, History, Library, Settings) proxies to FastAPI. Fixture and live upload flows share the HTTP API; dual pose playback uses fixture or library match skeletons aligned to the user timeline. History shows stored Base/Upper match ids; upload jobs report lock/pose/match stages; Creator scrubbers mark dip/set/release when phases are available. Docker compose splits GPU FastAPI (`api`) and Next.js (`web`). Playwright UI goldens and Vitest unit tests live under `web/`; Streamlit Jumpshot Creator is retired.
 
 ## 0.2.2 — Unreleased
 

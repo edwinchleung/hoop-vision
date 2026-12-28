@@ -78,6 +78,27 @@ test.describe("Creator fixture parity", () => {
     await expect(page.getByText("clip").first()).toBeVisible({ timeout: 15_000 });
   });
 
+  test("history detail shows stored match ids", async ({ page }) => {
+    await page.goto(appUrl("/"));
+    await uploadFixtureClip(page);
+
+    await page.goto(appUrl("/history"));
+    const detailPath = await page
+      .getByRole("link", { name: "clip" })
+      .first()
+      .getAttribute("href");
+    if (!detailPath) {
+      throw new Error("expected history link to clip detail");
+    }
+    await page.goto(appUrl(detailPath));
+    await expect(page.getByRole("heading", { name: "clip", exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("heading", { name: "Match" })).toBeVisible();
+    await expect(page.getByText("curry").first()).toBeVisible();
+    await expect(page.getByText("booker").first()).toBeVisible();
+  });
+
   test("library lists players from library.json", async ({ page }) => {
     await page.goto(appUrl("/library"));
     await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();

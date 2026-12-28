@@ -222,7 +222,8 @@ def test_latest_catalog_for_player_returns_newest_labels_match(tmp_path: Path) -
         catalog_path=catalog_path,
     )
     assert loaded is not None
-    joints, _scores = loaded
+    player_id, joints, _scores = loaded
+    assert player_id == "booker"
     np.testing.assert_array_equal(joints, second_joints)
 
 
@@ -251,7 +252,8 @@ def test_load_catalog_match_pose_prefers_upper_then_base(tmp_path: Path) -> None
         catalog_path=catalog_path,
     )
     assert loaded is not None
-    joints, _scores = loaded
+    player_id, joints, _scores = loaded
+    assert player_id == "booker"
     np.testing.assert_array_equal(joints, booker_joints)
 
 
@@ -298,7 +300,8 @@ def test_load_catalog_match_pose_skips_invalid_pose_and_falls_back(tmp_path: Pat
         catalog_path=catalog_path,
     )
     assert loaded is not None
-    joints, _scores = loaded
+    player_id, joints, _scores = loaded
+    assert player_id == "curry"
     np.testing.assert_array_equal(joints, curry_joints)
 
 
@@ -320,7 +323,42 @@ def test_load_catalog_match_pose_falls_back_to_base(tmp_path: Path) -> None:
         catalog_path=catalog_path,
     )
     assert loaded is not None
-    joints, _scores = loaded
+    player_id, joints, _scores = loaded
+    assert player_id == "curry"
+    np.testing.assert_array_equal(joints, curry_joints)
+
+
+def test_load_catalog_match_pose_skips_truncated_npz(tmp_path: Path) -> None:
+    """Truncated pose.npz files are skipped like other catalog load errors."""
+    processed_root = tmp_path / "processed"
+    catalog_path = tmp_path / "catalog" / "shots.sqlite"
+    _catalog_labeled_pose(
+        player_id="booker",
+        keypoints_2d=fixture_match_pose_arrays()["keypoints_2d"],
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    booker_shot_id, booker_run_id = latest_catalog_for_player("booker", catalog_path=catalog_path)
+    assert booker_shot_id is not None
+    assert booker_run_id is not None
+    pose_path = processed_root / booker_shot_id / booker_run_id / "pose.npz"
+    pose_path.write_bytes(b"not-a-valid-npz")
+    curry_joints = _library_jumpshot() + 9.0
+    _catalog_labeled_pose(
+        player_id="curry",
+        keypoints_2d=curry_joints,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    loaded = load_catalog_match_pose(
+        "booker",
+        "curry",
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    assert loaded is not None
+    player_id, joints, _scores = loaded
+    assert player_id == "curry"
     np.testing.assert_array_equal(joints, curry_joints)
 
 
@@ -332,7 +370,7 @@ def test_live_upload_loads_cataloged_match_pose(
     processed_root, catalog_path = _live_upload_env(tmp_path, monkeypatch)
     booker_raw = fixture_match_pose_arrays()["keypoints_2d"]
     booker_smooth = booker_raw + 2.0
-    expected_joints, expected_scores = _catalog_labeled_pose(
+    _catalog_labeled_pose(
         player_id="booker",
         keypoints_2d=booker_raw,
         keypoints_2d_smooth=booker_smooth,
@@ -351,12 +389,13 @@ def test_live_upload_loads_cataloged_match_pose(
     )
 
     assert result.match.upper_player_id == "booker"
+    assert result.match_pose_player_id == "booker"
     assert result.match_pose_placeholder is False
     assert result.match_keypoints_2d is not None
     assert result.match_scores is not None
-    np.testing.assert_allclose(result.match_keypoints_2d, expected_joints)
-    np.testing.assert_allclose(result.match_scores, expected_scores)
     user_joints, _, _ = pose_playback_arrays(result.record)
+    assert result.match_keypoints_2d.shape[0] == user_joints.shape[0]
+    assert result.match_scores.shape[0] == user_joints.shape[0]
     overlap = min(result.match_keypoints_2d.shape[0], user_joints.shape[0])
     assert not np.allclose(
         result.match_keypoints_2d[:overlap],
