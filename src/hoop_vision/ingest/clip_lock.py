@@ -41,6 +41,8 @@ class ShooterLockSnapshot:
     identity_uncertain: tuple[bool, ...] | None = None
     team_color: str | None = None
     model_hashes: dict[str, str] | None = None
+    jersey_reads: tuple[tuple[int | None, ...], ...] | None = None
+    team_labels: tuple[tuple[int | None, ...], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +148,8 @@ def save_shooter_lock_snapshot(
         identity_uncertain=snapshot.identity_uncertain,
         team_color=snapshot.team_color,
         model_hashes=snapshot.model_hashes,
+        jersey_reads=snapshot.jersey_reads,
+        team_labels=snapshot.team_labels,
     )
 
 
@@ -157,8 +161,17 @@ def _snapshot_from_track(
     team_color: str | None,
 ) -> ShooterLockSnapshot:
     uncertain: tuple[bool, ...] | None = None
+    jersey_reads: tuple[tuple[int | None, ...], ...] | None = None
+    team_labels: tuple[tuple[int | None, ...], ...] | None = None
     if track.identity is not None:
         uncertain = tuple(track.identity.metadata.identity_uncertain)
+        jersey_reads = tuple(
+            tuple(None if read is None else read.number for read in frame)
+            for frame in track.identity.metadata.jersey_reads
+        )
+        team_labels = tuple(
+            tuple(label.team_id for label in frame) for frame in track.identity.metadata.team_labels
+        )
     return ShooterLockSnapshot(
         shooter_boxes=track.boxes,
         track_ids=track.track_ids,
@@ -167,6 +180,8 @@ def _snapshot_from_track(
         identity_uncertain=uncertain,
         team_color=team_color,
         model_hashes=_identity_model_hashes() or None,
+        jersey_reads=jersey_reads,
+        team_labels=team_labels,
     )
 
 

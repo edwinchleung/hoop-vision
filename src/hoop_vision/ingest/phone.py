@@ -145,6 +145,8 @@ def save_track_sidecar(
     identity_uncertain: Sequence[bool] | None = None,
     team_color: str | None = None,
     model_hashes: dict[str, str] | None = None,
+    jersey_reads: Sequence[Sequence[int | None]] | None = None,
+    team_labels: Sequence[Sequence[int | None]] | None = None,
 ) -> Path:
     """Write optional track.json for a phone or broadcast lock run."""
     shot_id = require_path_id(shot_id, "shot_id")
@@ -168,6 +170,10 @@ def save_track_sidecar(
         payload["team_color"] = team_color
     if model_hashes:
         payload["model_hashes"] = dict(model_hashes)
+    if jersey_reads is not None:
+        payload["jersey_reads"] = [list(frame) for frame in jersey_reads]
+    if team_labels is not None:
+        payload["team_labels"] = [list(frame) for frame in team_labels]
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return path
 
@@ -197,4 +203,8 @@ def load_track_sidecar(
         extras["model_hashes"] = {
             str(key): str(value) for key, value in payload["model_hashes"].items()
         }
+    if "jersey_reads" in payload:
+        extras["jersey_reads"] = payload["jersey_reads"]
+    if "team_labels" in payload:
+        extras["team_labels"] = payload["team_labels"]
     return boxes, track_ids, extras

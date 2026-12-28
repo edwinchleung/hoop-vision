@@ -103,6 +103,8 @@ Phone or broadcast shooter lock sidecar. Missing `track.json` is valid for exist
 | `identity_uncertain` | optional list of bools, one per frame |
 | `team_color` | optional str cue (`home` / `away` or hex) |
 | `model_hashes` | optional `{reid, jersey}` content hashes for identity weights used during lock |
+| `jersey_reads` | optional per-frame list of jersey numbers or `null` |
+| `team_labels` | optional per-frame list of team cluster ids or `null` |
 
 ## `crop.json` (optional)
 
