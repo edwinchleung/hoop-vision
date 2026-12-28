@@ -230,6 +230,7 @@ def test_process_library_clip_resolves_hoop_data_root(
     from hoop_vision.match.build import LibraryClip, process_library_clip
 
     monkeypatch.setenv("HOOP_DATA_ROOT", str(tmp_path))
+    monkeypatch.setenv("HOOP_MODEL_ROOT", str(tmp_path / "missing-models"))
     video_path = tmp_path / "clip.mp4"
     video_path.write_bytes(b"clip")
     clip = LibraryClip(
@@ -269,7 +270,7 @@ def test_process_library_clip_resolves_hoop_data_root(
 
     monkeypatch.setattr("hoop_vision.pose.clip.extract_pose_in_roi", fake_pose)
     monkeypatch.setattr(
-        "hoop_vision.ingest.detect.model_weight_hashes",
+        "hoop_vision.match.build.model_weight_hashes",
         lambda *_args, **_kwargs: {"detector": "d", "pose": "p"},
     )
 
