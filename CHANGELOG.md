@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.4.0 — Unreleased
+## 0.4.0 — 2026-12-28
 
-Pipeline version `0.4.0`. Light analysis workspace redesign: tokenized neutrals, one orange accent, and shared UI primitives. Creator results lead with dual playback and full-width canvases. History, Library, and Settings are restyled for the same light workspace.
+Package version `0.4.0`. Pipeline version `0.4.0`. Light analysis workspace redesign: tokenized neutrals, one orange accent, and shared UI primitives. Creator results lead with dual playback and full-width canvases. History, Library, and Settings are restyled for the same light workspace.
 
-Agent harness adds doctor, one-command verify, optional local live eval, and never-commit guards. Package version and `PIPELINE_VERSION` are separate stamps; this harness work does not bump either.
+Agent harness adds doctor, one-command verify, optional local live eval, and never-commit guards. Package version and `PIPELINE_VERSION` remain separate stamps; this release aligns both at `0.4.0`.
 
 ## 0.3.0 — Unreleased
 
