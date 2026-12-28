@@ -21,13 +21,23 @@ def _box(x1: float, y1: float, x2: float, y2: float) -> PersonBox:
 
 
 def test_heuristic_picks_larger_person() -> None:
-    """Two people on the first frame: lock the larger box."""
+    """Single-player clips without cues lock the only visible person."""
+    shooter = _box(10, 10, 40, 80)
+    later = _box(12, 12, 42, 82)
+    track = lock_phone_shooter([[shooter], [later]])
+
+    assert track.boxes[0] == shooter
+    assert track.boxes[1] == later
+    assert track.track_ids == [1, 1]
+
+
+def test_two_player_phone_clip_requires_cue() -> None:
+    """Two visible players on one frame require a click or jersey number."""
     smaller = _box(10, 10, 30, 50)
     larger = _box(80, 10, 140, 90)
-    track = lock_phone_shooter([[smaller, larger]])
 
-    assert track.boxes[0] == larger
-    assert track.track_ids == [1]
+    with pytest.raises(ValueError, match="click or jersey"):
+        lock_phone_shooter([[smaller, larger]])
 
 
 def test_click_locks_smaller_person() -> None:
@@ -76,7 +86,10 @@ def test_later_frames_follow_by_iou_not_largest_area() -> None:
     other_f0 = _box(100, 10, 120, 40)
     shooter_f1 = _box(12, 12, 42, 82)
     larger_newcomer = _box(90, 5, 160, 95)
-    track = lock_phone_shooter([[shooter_f0, other_f0], [shooter_f1, larger_newcomer]])
+    track = lock_phone_shooter(
+        [[shooter_f0, other_f0], [shooter_f1, larger_newcomer]],
+        click_xy=(20.0, 40.0),
+    )
 
     assert track.boxes[0] == shooter_f0
     assert track.boxes[1] == shooter_f1

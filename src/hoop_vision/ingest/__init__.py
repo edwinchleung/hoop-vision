@@ -15,6 +15,7 @@ from hoop_vision.ingest.crop import (
     save_crop_sidecar,
 )
 from hoop_vision.ingest.detect import BallBox, BasketballDetector, load_basketball_detector
+from hoop_vision.ingest.identity import IdentityConflictError, JerseyVote, lock_shooter_identity
 from hoop_vision.ingest.phone import (
     PersonBox,
     PhoneTrack,
@@ -28,6 +29,8 @@ __all__ = [
     "BasketballDetector",
     "BroadcastTrack",
     "CropSidecar",
+    "IdentityConflictError",
+    "JerseyVote",
     "PersonBox",
     "PhoneTrack",
     "TrackedPerson",
@@ -37,6 +40,7 @@ __all__ = [
     "load_crop_sidecar",
     "load_phone_track",
     "lock_broadcast_shooter",
+    "lock_shooter_identity",
     "lock_phone_shooter",
     "save_broadcast_track",
     "save_crop_sidecar",

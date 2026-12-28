@@ -3,24 +3,24 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from hoop_vision.ingest.detect import BallBox
+from hoop_vision.ingest.identity import (
+    SHOOTER_OUTPUT_TRACK_ID,
+    IdentityLockResult,
+    JerseyVote,
+    lock_shooter_identity,
+)
 from hoop_vision.ingest.phone import PersonBox, load_track_sidecar, save_track_sidecar
+from hoop_vision.ingest.team_color import TeamColorLabel
+from hoop_vision.ingest.tracked import TrackedPerson
 
 HANDS_DISTANCE_HEIGHT_FACTOR = 1.25
 IOU_MATCH_MIN = 0.1
-SHOOTER_TRACK_ID = 1
-
-
-@dataclass(frozen=True, slots=True)
-class TrackedPerson:
-    """One person box with a stable tracker id."""
-
-    track_id: int
-    box: PersonBox
+SHOOTER_TRACK_ID = SHOOTER_OUTPUT_TRACK_ID
 
 
 @dataclass(slots=True)
@@ -29,6 +29,7 @@ class BroadcastTrack:
 
     boxes: list[PersonBox]
     track_ids: list[int]
+    identity: IdentityLockResult | None = None
 
 
 def track_people(
@@ -51,8 +52,13 @@ def lock_broadcast_shooter(
     *,
     click_xy: tuple[float, float] | None = None,
     click_frame: int = 0,
+    jersey_number: int | None = None,
+    tracked_frames: Sequence[Sequence[TrackedPerson]] | None = None,
+    per_frame_team_labels: Sequence[Sequence[TeamColorLabel]] | None = None,
+    per_frame_jersey_reads: Sequence[Sequence[JerseyVote | None]] | None = None,
+    model_root: str | None = None,
 ) -> BroadcastTrack:
-    """Lock one shooter by ball proximity or click, then follow that track id."""
+    """Lock one shooter with identity fusion and optional ball-near-hands seed."""
     if not detections:
         raise ValueError("detections must include at least one frame")
     if len(balls) != len(detections):
@@ -60,16 +66,27 @@ def lock_broadcast_shooter(
     if click_frame < 0 or click_frame >= len(detections):
         raise ValueError("click_frame is out of range")
 
-    tracked = track_people(detections)
-    chosen = _select_shooter(tracked[click_frame], balls[click_frame], click_xy)
-    locked: list[PersonBox] = [chosen.box] * len(detections)
-    previous = chosen.box
-    for frame_index in range(click_frame + 1, len(detections)):
-        previous = _box_for_track(tracked[frame_index], chosen.track_id, previous)
-        locked[frame_index] = previous
+    tracked = tracked_frames if tracked_frames is not None else track_people(detections)
+    ball_seed: Callable[[int], TrackedPerson] | None = None
+    if click_xy is None and jersey_number is None:
+
+        def ball_seed(frame_index: int) -> TrackedPerson:
+            return _select_ball_seed(tracked[frame_index], balls[frame_index])
+
+    identity = lock_shooter_identity(
+        tracked,
+        click_xy=click_xy,
+        click_frame=click_frame,
+        jersey_number=jersey_number,
+        per_frame_team_labels=per_frame_team_labels,
+        per_frame_jersey_reads=per_frame_jersey_reads,
+        ball_seed=ball_seed,
+        model_root=model_root,
+    )
     return BroadcastTrack(
-        boxes=locked,
-        track_ids=[SHOOTER_TRACK_ID for _ in detections],
+        boxes=identity.boxes,
+        track_ids=[SHOOTER_TRACK_ID for _ in identity.boxes],
+        identity=identity,
     )
 
 
@@ -106,13 +123,10 @@ def load_broadcast_track(
     return BroadcastTrack(boxes=boxes, track_ids=track_ids)
 
 
-def _select_shooter(
+def _select_ball_seed(
     frame_tracks: Sequence[TrackedPerson],
     ball: BallBox | None,
-    click_xy: tuple[float, float] | None,
 ) -> TrackedPerson:
-    if click_xy is not None:
-        return _track_under_click(frame_tracks, click_xy)
     if ball is None or not frame_tracks:
         raise ValueError("auto lock is unsure; a click is required")
     closest = min(frame_tracks, key=lambda person: _ball_distance(person.box, ball))
@@ -120,28 +134,6 @@ def _select_shooter(
     if distance > HANDS_DISTANCE_HEIGHT_FACTOR * _box_height(closest.box):
         raise ValueError("auto lock is unsure; a click is required")
     return closest
-
-
-def _track_under_click(
-    frame_tracks: Sequence[TrackedPerson],
-    click_xy: tuple[float, float],
-) -> TrackedPerson:
-    click_x, click_y = click_xy
-    hits = [person for person in frame_tracks if person.box.contains(click_x, click_y)]
-    if not hits:
-        raise ValueError("click missed every person box")
-    return min(hits, key=lambda person: person.box.area())
-
-
-def _box_for_track(
-    frame_tracks: Sequence[TrackedPerson],
-    track_id: int,
-    previous: PersonBox,
-) -> PersonBox:
-    for person in frame_tracks:
-        if person.track_id == track_id:
-            return person.box
-    return previous
 
 
 def _assign_frame_ids(

@@ -8,7 +8,6 @@ from pathlib import Path
 
 import numpy as np
 
-from hoop_vision.ingest.broadcast import TrackedPerson
 from hoop_vision.ingest.detect import (
     PLAYER_CLASS_NAMES,
     BasketballDetector,
@@ -18,6 +17,7 @@ from hoop_vision.ingest.detect import (
     resolve_model_root,
 )
 from hoop_vision.ingest.phone import PersonBox
+from hoop_vision.ingest.tracked import TrackedPerson
 
 PLAYER_REID_WEIGHTS_NAME = "player-reid.onnx"
 BYTE_TRACK_TRACKER = "bytetrack.yaml"

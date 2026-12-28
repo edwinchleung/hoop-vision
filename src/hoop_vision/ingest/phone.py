@@ -6,10 +6,15 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hoop_vision.data.schema import DEFAULT_PROCESSED_ROOT, require_path_id
 
-IOU_FOLLOW_MIN = 0.1
+if TYPE_CHECKING:
+    from hoop_vision.ingest.broadcast import TrackedPerson
+    from hoop_vision.ingest.identity import IdentityLockResult, JerseyVote
+    from hoop_vision.ingest.team_color import TeamColorLabel
+
 SHOOTER_TRACK_ID = 1
 
 
@@ -54,6 +59,7 @@ class PhoneTrack:
 
     boxes: list[PersonBox]
     track_ids: list[int]
+    identity: IdentityLockResult | None = None
 
 
 def lock_phone_shooter(
@@ -61,20 +67,36 @@ def lock_phone_shooter(
     *,
     click_xy: tuple[float, float] | None = None,
     click_frame: int = 0,
+    jersey_number: int | None = None,
+    tracked_frames: Sequence[Sequence[TrackedPerson]] | None = None,
+    per_frame_team_labels: Sequence[Sequence[TeamColorLabel]] | None = None,
+    per_frame_jersey_reads: Sequence[Sequence[JerseyVote | None]] | None = None,
+    model_root: str | None = None,
 ) -> PhoneTrack:
-    """Lock one shooter, then follow that person by IoU on later frames."""
+    """Lock one shooter using tracker ids, jersey reads, and team color cues."""
+    from hoop_vision.ingest.identity import lock_shooter_identity
+
     if not detections:
         raise ValueError("detections must include at least one frame")
+    if tracked_frames is None:
+        from hoop_vision.ingest.broadcast import track_people
 
-    start_index, chosen = _initial_lock(detections, click_xy, click_frame)
-    locked: list[PersonBox] = [chosen] * len(detections)
-    previous = chosen
-    for frame_index in range(start_index + 1, len(detections)):
-        previous = _follow_box(previous, detections[frame_index])
-        locked[frame_index] = previous
+        frames = track_people(detections)
+    else:
+        frames = tracked_frames
+    identity = lock_shooter_identity(
+        frames,
+        click_xy=click_xy,
+        click_frame=click_frame,
+        jersey_number=jersey_number,
+        per_frame_team_labels=per_frame_team_labels,
+        per_frame_jersey_reads=per_frame_jersey_reads,
+        model_root=model_root,
+    )
     return PhoneTrack(
-        boxes=locked,
-        track_ids=[SHOOTER_TRACK_ID for _ in detections],
+        boxes=identity.boxes,
+        track_ids=[SHOOTER_TRACK_ID for _ in identity.boxes],
+        identity=identity,
     )
 
 
@@ -153,36 +175,3 @@ def load_track_sidecar(
     boxes = [PersonBox(x1=box[0], y1=box[1], x2=box[2], y2=box[3]) for box in payload["boxes"]]
     track_ids = [int(track_id) for track_id in payload["track_ids"]]
     return boxes, track_ids
-
-
-def _initial_lock(
-    detections: Sequence[Sequence[PersonBox]],
-    click_xy: tuple[float, float] | None,
-    click_frame: int,
-) -> tuple[int, PersonBox]:
-    if click_xy is not None:
-        if click_frame < 0 or click_frame >= len(detections):
-            raise ValueError("click_frame is out of range")
-        return click_frame, _box_under_click(detections[click_frame], click_xy)
-
-    for frame_index, frame_boxes in enumerate(detections):
-        if frame_boxes:
-            return frame_index, max(frame_boxes, key=lambda box: box.area())
-    raise ValueError("detections contain no person boxes")
-
-
-def _box_under_click(frame_boxes: Sequence[PersonBox], click_xy: tuple[float, float]) -> PersonBox:
-    click_x, click_y = click_xy
-    hits = [box for box in frame_boxes if box.contains(click_x, click_y)]
-    if not hits:
-        raise ValueError("click missed every person box")
-    return min(hits, key=lambda box: box.area())
-
-
-def _follow_box(previous: PersonBox, frame_boxes: Sequence[PersonBox]) -> PersonBox:
-    if not frame_boxes:
-        return previous
-    best = max(frame_boxes, key=previous.iou)
-    if previous.iou(best) < IOU_FOLLOW_MIN:
-        return previous
-    return best
