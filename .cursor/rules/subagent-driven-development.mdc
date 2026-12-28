@@ -1,0 +1,25 @@
+---
+description: Always execute implementation plans with subagent-driven development
+alwaysApply: true
+---
+
+# Subagent-driven development
+
+Always execute implementation plans with subagent-driven development.
+
+- Fresh implementer subagent per task
+- Review spec compliance and code quality after each task
+- Fix Critical/Important findings before the next task
+- Whole-branch review after the last task
+- Commit after each completed task with Conventional Commits
+
+## Example
+
+```markdown
+# Bad — one agent grinds through every task, no per-task review, one huge commit at the end
+
+# Good
+Task 1: implementer subagent → task review → fix findings → commit
+Task 2: fresh implementer subagent → task review → fix findings → commit
+After last task: whole-branch review → fix → final commit if needed
+```

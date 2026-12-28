@@ -92,5 +92,6 @@ Review fails if the diff contains any of:
 - Config via environment variables (local Docker and later cloud share images).
 - Visual acceptance uses numeric metrics and contact sheets — not human video review.
 - Work on `feat/`, `fix/`, or `chore/` branches. Conventional Commits. No force-push to `main`.
+- Execute implementation plans with **subagent-driven development**: fresh implementer per task, per-task spec and quality review, fix Critical/Important findings before the next task, whole-branch review after the last task, one Conventional Commit per completed task.
 
 See `.cursor/rules/` for always-on reminders.
