@@ -102,6 +102,104 @@ def test_failed_gate_marks_report_failed(tmp_path: Path, monkeypatch: pytest.Mon
     assert _gate_status(report, "ruff_check") == "failed"
 
 
+def test_failed_gate_detail_includes_failure_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Failed gate detail keeps a useful output tail, not only the first banner line."""
+    banner = "===== pytest session starts ====="
+    failure = "FAILED tests/test_example.py::test_broken - AssertionError"
+    stdout = "\n".join([banner, "collected 1 item", "", failure, "1 failed in 0.01s"])
+
+    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        joined = " ".join(command)
+        failed = "pytest" in joined and "ruff" not in joined
+        return SimpleNamespace(
+            returncode=1 if failed else 0,
+            stdout=stdout if failed else "",
+            stderr="",
+        )
+
+    monkeypatch.setattr("hoop_vision.harness.verify.subprocess.run", fake_run)
+    output_root = tmp_path / "artifacts" / "verify"
+    report = run_verify(output_root=output_root, repo_root=tmp_path)
+    payload = _load_report(output_root, report.run_id)
+    pytest_gate = next(gate for gate in payload["gates"] if gate["name"] == "pytest")
+    detail = str(pytest_gate["detail"])
+
+    assert report.passed is False
+    assert pytest_gate["status"] == "failed"
+    assert failure in detail
+    assert detail != banner
+    assert "1 failed in 0.01s" in detail
+
+
+def test_decode_failure_writes_report_and_marks_gate_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decode error still writes report.json and records the gate as failed."""
+
+    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        joined = " ".join(command)
+        if "ruff" in joined and "check" in joined:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("hoop_vision.harness.verify.subprocess.run", fake_run)
+    output_root = tmp_path / "artifacts" / "verify"
+    report = run_verify(output_root=output_root, repo_root=tmp_path)
+    payload = _load_report(output_root, report.run_id)
+
+    assert report.passed is False
+    assert payload["passed"] is False
+    assert _gate_status(report, "ruff_check") == "failed"
+    assert (output_root / report.run_id / "report.json").is_file()
+    ruff_gate = next(gate for gate in payload["gates"] if gate["name"] == "ruff_check")
+    assert str(ruff_gate["detail"])
+
+
+def test_os_failure_writes_report_and_marks_gate_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An OS error still writes report.json and records the gate as failed."""
+
+    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        joined = " ".join(command)
+        if "ruff" in joined and "check" in joined:
+            raise OSError("uv is not available")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("hoop_vision.harness.verify.subprocess.run", fake_run)
+    output_root = tmp_path / "artifacts" / "verify"
+    report = run_verify(output_root=output_root, repo_root=tmp_path)
+    payload = _load_report(output_root, report.run_id)
+
+    assert report.passed is False
+    assert payload["passed"] is False
+    assert _gate_status(report, "ruff_check") == "failed"
+    assert (output_root / report.run_id / "report.json").is_file()
+    ruff_gate = next(gate for gate in payload["gates"] if gate["name"] == "ruff_check")
+    assert "uv is not available" in str(ruff_gate["detail"])
+
+
+def test_subprocess_decodes_utf8_with_replace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify gates decode subprocess output as UTF-8 and replace bad bytes."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        seen.append(dict(kwargs))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("hoop_vision.harness.verify.subprocess.run", fake_run)
+    run_verify(output_root=tmp_path / "artifacts" / "verify", repo_root=tmp_path)
+
+    assert seen
+    for kwargs in seen:
+        assert kwargs.get("encoding") == "utf-8"
+        assert kwargs.get("errors") == "replace"
+
+
 def test_skip_e2e_marks_playwright_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """--skip-e2e records Playwright as skipped and does not run it."""
     recorded = _stub_commands(monkeypatch)

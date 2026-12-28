@@ -17,6 +17,7 @@ DEFAULT_OUTPUT_ROOT = Path("artifacts/verify")
 REPORT_NAME = "report.json"
 LIVE_EVAL_SCRIPT = Path("scripts") / "run_live_eval.py"
 WEB_DIR_NAME = "web"
+FAILURE_TAIL_LINES = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,15 +141,28 @@ def _run_gate(name: str, command: list[str], *, cwd: Path) -> VerifyGate:
             cwd=cwd,
             check=False,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         return VerifyGate(name, "failed", str(exc), tuple(command))
     if completed.returncode == 0:
         return VerifyGate(name, "passed", "exit 0", tuple(command))
-    detail = (completed.stderr or completed.stdout or "").strip() or f"exit {completed.returncode}"
-    first_line = detail.splitlines()[0]
-    return VerifyGate(name, "failed", first_line, tuple(command))
+    return VerifyGate(
+        name,
+        "failed",
+        _failure_detail(completed.stdout, completed.stderr, completed.returncode),
+        tuple(command),
+    )
+
+
+def _failure_detail(stdout: str | None, stderr: str | None, returncode: int) -> str:
+    """Return a short combined stdout/stderr tail for a failed gate."""
+    parts = [part.strip() for part in (stdout, stderr) if part and part.strip()]
+    combined = "\n".join(parts)
+    if not combined:
+        return f"exit {returncode}"
+    return "\n".join(combined.splitlines()[-FAILURE_TAIL_LINES:])
 
 
 def _tool(name: str) -> str:
