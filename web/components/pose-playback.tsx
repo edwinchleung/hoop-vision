@@ -8,6 +8,7 @@ import { canDrawMatchPose } from "@/lib/match-playback";
 import {
   drawPoseFrame,
   fitKeypointsToCanvas,
+  poseFitMargin,
   type Keypoints2D,
 } from "@/lib/pose-canvas";
 
@@ -56,17 +57,19 @@ export function PosePlayback(props: PosePlaybackProps) {
     !single &&
     canDrawMatchPose(matchPosePlaceholder, matchKeypoints, matchScores);
 
+  const fitMargin = poseFitMargin(canvasSize);
+
   const fittedUser = useMemo(
-    () => fitKeypointsToCanvas(keypoints, canvasSize),
-    [keypoints, canvasSize],
+    () => fitKeypointsToCanvas(keypoints, canvasSize, fitMargin),
+    [keypoints, canvasSize, fitMargin],
   );
 
   const fittedMatch = useMemo(() => {
     if (!drawMatchPose || !matchKeypoints) {
       return null;
     }
-    return fitKeypointsToCanvas(matchKeypoints, canvasSize);
-  }, [drawMatchPose, matchKeypoints, canvasSize]);
+    return fitKeypointsToCanvas(matchKeypoints, canvasSize, fitMargin);
+  }, [drawMatchPose, matchKeypoints, canvasSize, fitMargin]);
 
   const paintFrame = useCallback(
     (index: number) => {

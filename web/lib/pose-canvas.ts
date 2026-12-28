@@ -18,14 +18,36 @@ export const COCO17_EDGES: ReadonlyArray<readonly [number, number]> = [
 ] as const;
 
 export const DEFAULT_MIN_SCORE = 0.3;
+export const POSE_FIT_PADDING = 8;
+
+const POSE_STROKE_REF_SIZE = 280;
+const POSE_JOINT_RADIUS = 3;
 
 export type Keypoints2D = number[][][];
+
+/** Stroke and joint scale relative to a 280px reference canvas. */
+export function poseStrokeScale(canvasSize: number): number {
+  return Math.max(1, canvasSize / POSE_STROKE_REF_SIZE);
+}
+
+/** Joint marker radius for a square canvas of the given size. */
+export function poseJointRadius(canvasSize: number): number {
+  return POSE_JOINT_RADIUS * poseStrokeScale(canvasSize);
+}
+
+/** Fit margin that keeps scaled joint markers inside the canvas. */
+export function poseFitMargin(
+  canvasSize: number,
+  padding = POSE_FIT_PADDING,
+): number {
+  return Math.ceil(poseJointRadius(canvasSize)) + padding;
+}
 
 /** Scale joints so the sequence fits inside a square canvas with margin. */
 export function fitKeypointsToCanvas(
   keypoints: Keypoints2D,
   canvasSize: number,
-  margin = 8,
+  margin = POSE_FIT_PADDING,
 ): Keypoints2D {
   if (keypoints.length === 0) {
     return keypoints;
@@ -50,12 +72,17 @@ export function fitKeypointsToCanvas(
   if (!Number.isFinite(minX)) {
     return keypoints;
   }
-  const span = Math.max(maxX - minX, maxY - minY, 1);
-  const scale = (canvasSize - 2 * margin) / span;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const span = Math.max(spanX, spanY, 1);
+  const inner = canvasSize - 2 * margin;
+  const scale = inner / span;
+  const offsetX = margin + (inner - spanX * scale) / 2;
+  const offsetY = margin + (inner - spanY * scale) / 2;
   return keypoints.map((frame) =>
     frame.map(([x, y]) => [
-      (x - minX) * scale + margin,
-      (y - minY) * scale + margin,
+      (x - minX) * scale + offsetX,
+      (y - minY) * scale + offsetY,
     ]),
   );
 }
@@ -90,7 +117,7 @@ export function drawPoseFrame(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, size, size);
 
-  const strokeScale = Math.max(1, size / 280);
+  const strokeScale = poseStrokeScale(size);
   ctx.strokeStyle = "#C2410C";
   ctx.lineWidth = 2 * strokeScale;
   for (const [start, end] of COCO17_EDGES) {
@@ -109,13 +136,14 @@ export function drawPoseFrame(
   }
 
   ctx.fillStyle = "#C2410C";
+  const jointRadius = poseJointRadius(size);
   for (let index = 0; index < joints.length; index += 1) {
     if ((scores[index] ?? 0) < minScore) {
       continue;
     }
     const [x, y] = joints[index];
     ctx.beginPath();
-    ctx.arc(x, y, 3 * strokeScale, 0, Math.PI * 2);
+    ctx.arc(x, y, jointRadius, 0, Math.PI * 2);
     ctx.fill();
   }
 }
