@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-from hoop_vision.harness import is_never_commit_path, never_commit_paths
+from hoop_vision.harness import (
+    git_command_never_commit_paths,
+    is_never_commit_path,
+    never_commit_paths,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GUARD_SCRIPT = REPO_ROOT / ".cursor" / "hooks" / "guard_forbidden.py"
+HOOKS_JSON = REPO_ROOT / ".cursor" / "hooks.json"
 
 
 def _git_ls_files() -> list[str]:
@@ -113,3 +119,48 @@ def test_guard_allows_git_commit_when_index_is_clean_of_forbidden() -> None:
     """The Cursor guard allows git commit when staged files are allowed."""
     result = _run_guard("git commit -m chore")
     assert result["permission"] == "allow"
+
+
+def _before_shell_hook() -> dict[str, object]:
+    """Return the Cursor beforeShellExecution commit-guard hook entry."""
+    payload = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
+    hooks = payload["hooks"]["beforeShellExecution"]
+    assert len(hooks) == 1
+    return hooks[0]
+
+
+def test_cursor_hook_fails_closed() -> None:
+    """A crashed or missing commit guard must block git add and git commit."""
+    assert _before_shell_hook()["failClosed"] is True
+
+
+def test_cursor_hook_matcher_is_case_insensitive() -> None:
+    """Windows git add/commit commands must still trigger the Cursor matcher."""
+    matcher = str(_before_shell_hook()["matcher"])
+    compiled = re.compile(matcher)
+    for command in (
+        "git add clips/fake_shot.mp4",
+        "GIT ADD clips/fake_shot.mp4",
+        "Git Commit -am chore",
+        "git.exe commit -m chore",
+    ):
+        assert compiled.search(command), command
+    assert compiled.search("git status") is None
+
+
+def test_commit_message_is_not_parsed_as_pathspec() -> None:
+    """git commit -m/-am values are messages, even when they look like never-commit paths."""
+    for command in (
+        "git commit -m highlight.mp4",
+        "git commit -am highlight.mp4",
+        "git commit -am clip.mp4",
+    ):
+        blocked = git_command_never_commit_paths(command, repo_root=REPO_ROOT, cwd=REPO_ROOT)
+        assert blocked == [], command
+        assert _run_guard(command)["permission"] == "allow"
+
+
+def test_guard_denies_uppercase_git_add_of_video() -> None:
+    """Uppercase GIT ADD of a never-commit video path is still denied."""
+    result = _run_guard("GIT ADD clips/fake_shot.mp4")
+    assert result["permission"] == "deny"

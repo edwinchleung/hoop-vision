@@ -33,6 +33,7 @@ _GIT_COMMIT_FLAGS_WITH_VALUE = frozenset(
         "--trailer",
     }
 )
+_GIT_COMMIT_SHORT_FLAGS_WITH_VALUE = frozenset({"m", "F", "C", "c", "t"})
 _COMMAND_SPLITTERS = ("&&", "||", ";")
 
 
@@ -170,7 +171,7 @@ def _git_subcommand(tokens: Sequence[str]) -> tuple[str | None, list[str]]:
         if token.startswith("-"):
             index += 1
             continue
-        return token, [item.strip("\"'") for item in tokens[index + 1 :]]
+        return token.lower(), [item.strip("\"'") for item in tokens[index + 1 :]]
     return None, []
 
 
@@ -218,13 +219,13 @@ def _commit_never_commit_paths(args: Sequence[str], *, repo_root: Path, cwd: Pat
             seen_dashdash = True
             index += 1
             continue
-        if not seen_dashdash and token in _GIT_COMMIT_FLAGS_WITH_VALUE:
+        if not seen_dashdash and _commit_flag_takes_next_value(token):
+            if _commit_short_flag_includes_all(token):
+                include_unstaged = True
             index += 2
             continue
         if not seen_dashdash and token.startswith("-"):
-            if token in {"-a", "--all"} or (
-                token.startswith("-") and not token.startswith("--") and "a" in token[1:]
-            ):
+            if _commit_short_flag_includes_all(token) or token == "--all":
                 include_unstaged = True
             index += 1
             continue
@@ -237,6 +238,33 @@ def _commit_never_commit_paths(args: Sequence[str], *, repo_root: Path, cwd: Pat
         unstaged = _git_lines(repo_root, "diff", "--name-only", "--diff-filter=ACMR")
         blocked.extend(never_commit_paths(unstaged))
     return blocked
+
+
+def _commit_flag_takes_next_value(token: str) -> bool:
+    """Return True when a git commit flag consumes the following argument."""
+    if token in _GIT_COMMIT_FLAGS_WITH_VALUE:
+        return True
+    if not token.startswith("-") or token.startswith("--") or len(token) < 2:
+        return False
+    body = token[1:]
+    for index, char in enumerate(body):
+        if char in _GIT_COMMIT_SHORT_FLAGS_WITH_VALUE:
+            return index == len(body) - 1
+    return False
+
+
+def _commit_short_flag_includes_all(token: str) -> bool:
+    """Return True when a short git commit flag bundle includes -a."""
+    if token in {"-a", "--all"}:
+        return True
+    if not token.startswith("-") or token.startswith("--") or len(token) < 2:
+        return False
+    for char in token[1:]:
+        if char in _GIT_COMMIT_SHORT_FLAGS_WITH_VALUE:
+            return False
+        if char == "a":
+            return True
+    return False
 
 
 def _resolve_pathspecs(pathspecs: Sequence[str], *, repo_root: Path, cwd: Path) -> list[str]:

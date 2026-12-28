@@ -4,7 +4,8 @@
     "beforeShellExecution": [
       {
         "command": "uv run python .cursor/hooks/guard_forbidden.py",
-        "matcher": "\\bgit(\\.exe)?\\b.*\\b(add|commit)\\b"
+        "matcher": "\\b[Gg][Ii][Tt](\\.[Ee][Xx][Ee])?\\b.*\\b([Aa][Dd][Dd]|[Cc][Oo][Mm][Mm][Ii][Tt])\\b",
+        "failClosed": true
       }
     ]
   }
