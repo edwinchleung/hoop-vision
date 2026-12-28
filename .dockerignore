@@ -9,6 +9,7 @@
 !.env.example
 artifacts
 .superpowers
+.serena
 data/raw/**
 data/processed/**
 data/library/**

@@ -19,6 +19,7 @@ wheels/
 *.mov
 *.mkv
 *.webm
+*.ogv
 
 # Model weights
 *.pt
@@ -33,6 +34,11 @@ wheels/
 # Local catalog databases
 data/catalog/*.sqlite
 
+# Local library index and processed shot records
+data/library/library.json
+data/processed/**
+!data/processed/.gitkeep
+
 # Secrets
 .env
 .env.*
@@ -43,3 +49,6 @@ artifacts/
 
 # Agent planning (not part of the package)
 .superpowers/
+
+# Serena MCP local project state
+.serena/
