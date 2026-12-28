@@ -161,6 +161,53 @@ def test_library_lists_players(data_root: Path, client: TestClient) -> None:
     assert body["players"] == [{"player_id": "curry", "player_name": "Stephen Curry"}]
 
 
+def test_shot_detail_returns_fixture_match(client: TestClient) -> None:
+    """GET /shots/{shot_id}/{run_id} returns curry/booker match from shot.json."""
+    upload = client.post(
+        "/uploads",
+        files={"file": ("detail.mp4", b"fixture-bytes", "video/mp4")},
+    )
+    assert upload.status_code == 202
+    finished = _poll_upload(client, upload.json()["job_id"])
+    assert finished["status"] == "succeeded"
+    shot_id = finished["result"]["shot_id"]
+    run_id = finished["result"]["run_id"]
+
+    detail = client.get(f"/shots/{shot_id}/{run_id}")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["match"]["base_player_id"] == "curry"
+    assert body["match"]["upper_player_id"] == "booker"
+    assert body["match"]["base_distance"] is not None
+    assert body["match"]["upper_distance"] is not None
+
+
+def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None:
+    """POST /preview returns a JPEG for a readable uploaded clip."""
+    import cv2
+    import numpy as np
+
+    video_path = tmp_path / "frame0.mp4"
+    writer = cv2.VideoWriter(
+        str(video_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        30.0,
+        (64, 64),
+    )
+    frame = np.zeros((64, 64, 3), dtype=np.uint8)
+    frame[:, :] = (30, 60, 90)
+    writer.write(frame)
+    writer.release()
+
+    response = client.post(
+        "/preview",
+        files={"file": ("frame0.mp4", video_path.read_bytes(), "video/mp4")},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert len(response.content) > 50
+
+
 def test_concurrent_upload_returns_409(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

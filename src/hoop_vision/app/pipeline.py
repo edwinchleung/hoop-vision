@@ -129,23 +129,37 @@ def process_upload(
         catalog_path=DEFAULT_CATALOG_PATH if catalog_path is None else catalog_path,
     )
     if match is None:
-        features = analyze_shot(record, shooting_side=shooting_side)
+        analyzed = analyze_shot(record, shooting_side=shooting_side)
         library = load_library(resolve_library_root())
-        match = match_shot(features.base_features, features.upper_features, library)
-        write_shot_features(
-            record.record_dir,
-            ShotFeatures(
-                phases=features.phases,
-                base_features=features.base_features,
-                upper_features=features.upper_features,
-                match={
-                    "base_player_id": match.base_player_id,
-                    "upper_player_id": match.upper_player_id,
-                    "base_distance": match.base_distance,
-                    "upper_distance": match.upper_distance,
-                },
-            ),
-        )
+        match = match_shot(analyzed.base_features, analyzed.upper_features, library)
+        phases = analyzed.phases
+        base_features = analyzed.base_features
+        upper_features = analyzed.upper_features
+    else:
+        phases = {}
+        base_features = {}
+        upper_features = {}
+        try:
+            analyzed = analyze_shot(record, shooting_side=shooting_side)
+            phases = analyzed.phases
+            base_features = analyzed.base_features
+            upper_features = analyzed.upper_features
+        except ValueError:
+            pass
+    write_shot_features(
+        record.record_dir,
+        ShotFeatures(
+            phases=phases,
+            base_features=base_features,
+            upper_features=upper_features,
+            match={
+                "base_player_id": match.base_player_id,
+                "upper_player_id": match.upper_player_id,
+                "base_distance": match.base_distance,
+                "upper_distance": match.upper_distance,
+            },
+        ),
+    )
     joints = pose.get("keypoints_2d_smooth", pose["keypoints_2d"])
     if match_pose is None:
         user_frames = overlay_frames(joints, pose["scores"])
