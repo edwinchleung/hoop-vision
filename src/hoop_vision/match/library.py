@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 from hoop_vision.data.schema import ShotRecord
 
@@ -40,17 +43,17 @@ def build_library_from_records(
     library_root: Path,
     records: Sequence[ShotRecord],
 ) -> Path:
-    """Write one Base and Upper signature per player from analyzed shot records."""
+    """Write one median Base and Upper signature per player from analyzed shots."""
     root = Path(library_root)
     root.mkdir(parents=True, exist_ok=True)
-    players: list[LibraryPlayer] = []
-    seen: set[str] = set()
+    grouped: dict[str, list[ShotRecord]] = {}
     for record in records:
-        player = _player_from_record(record)
-        if player.player_id in seen:
-            continue
-        seen.add(player.player_id)
-        players.append(player)
+        player_id = _require_player_id(record)
+        grouped.setdefault(player_id, []).append(record)
+    players = [
+        _player_from_grouped_records(player_id, player_records)
+        for player_id, player_records in grouped.items()
+    ]
     index_path = root / LIBRARY_INDEX_NAME
     payload = {
         "players": [
@@ -63,22 +66,72 @@ def build_library_from_records(
             for player in players
         ]
     }
-    index_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_library_index(index_path, payload)
     return index_path
 
 
-def _player_from_record(record: ShotRecord) -> LibraryPlayer:
+def _require_player_id(record: ShotRecord) -> str:
     player_id = record.meta.labels.get("player_id")
     if not player_id:
         raise ValueError(f"shot {record.meta.shot_id} is missing labels.player_id")
     if not record.shot.base_features or not record.shot.upper_features:
         raise ValueError(f"shot {record.meta.shot_id} is missing Base or Upper features")
+    return player_id
+
+
+def _player_from_grouped_records(
+    player_id: str,
+    records: Sequence[ShotRecord],
+) -> LibraryPlayer:
     return LibraryPlayer(
         player_id=player_id,
-        player_name=record.meta.player_name or player_id,
-        base_features=dict(record.shot.base_features),
-        upper_features=dict(record.shot.upper_features),
+        player_name=_first_player_name(records, player_id),
+        base_features=_median_features([dict(record.shot.base_features) for record in records]),
+        upper_features=_median_features([dict(record.shot.upper_features) for record in records]),
     )
+
+
+def _first_player_name(records: Sequence[ShotRecord], player_id: str) -> str:
+    for record in records:
+        name = record.meta.player_name
+        if name:
+            return name
+    return player_id
+
+
+def _median_features(feature_maps: Sequence[Mapping[str, object]]) -> dict[str, object]:
+    """Median scalars and element-wise median curves, keeping first-map key order."""
+    keys = list(feature_maps[0].keys())
+    return {key: _median_feature([features[key] for features in feature_maps]) for key in keys}
+
+
+def _median_feature(values: Sequence[object]) -> object:
+    first = values[0]
+    if _is_numeric_curve(first):
+        stacked = np.stack([np.asarray(value, dtype=np.float64) for value in values], axis=0)
+        return [float(sample) for sample in np.median(stacked, axis=0)]
+    if isinstance(first, (int, float, np.integer, np.floating)):
+        return float(np.median(np.asarray(values, dtype=np.float64)))
+    return first
+
+
+def _is_numeric_curve(value: object) -> bool:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        return False
+    return bool(value) and all(
+        isinstance(item, (int, float, np.integer, np.floating)) for item in value
+    )
+
+
+def _write_library_index(index_path: Path, payload: Mapping[str, object]) -> None:
+    """Write library.json via a same-directory temp file, then replace."""
+    tmp_path = index_path.with_name(f".{index_path.name}.{os.getpid()}.tmp")
+    try:
+        tmp_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, index_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _player_from_mapping(payload: object) -> LibraryPlayer:
