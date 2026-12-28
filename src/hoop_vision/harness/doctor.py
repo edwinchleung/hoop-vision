@@ -127,8 +127,8 @@ def _collect_checks(repo_root: Path) -> list[DoctorCheck]:
 
 
 def _cpu_ready(checks: tuple[DoctorCheck, ...]) -> bool:
-    present = {check.name: check.status != "missing" for check in checks}
-    return present.get("uv", False) and present.get("node", False) and present.get("pnpm", False)
+    status = {check.name: check.status for check in checks}
+    return status.get("uv") == "ok" and status.get("pnpm") == "ok" and status.get("node") == "ok"
 
 
 def _live_eval_ready() -> bool:
