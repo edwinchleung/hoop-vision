@@ -12,6 +12,7 @@ from hoop_vision.ingest.phone import (
     load_phone_track,
     lock_phone_shooter,
     save_phone_track,
+    save_track_sidecar,
 )
 
 
@@ -139,3 +140,20 @@ def test_track_json_round_trip(tmp_path: Path) -> None:
     assert loaded.track_ids == track.track_ids
     assert not (path.parent / "meta.json").exists()
     assert not (path.parent / "pose.npz").exists()
+
+
+def test_track_json_round_trips_identity_model_hashes(tmp_path: Path) -> None:
+    """Optional identity weight hashes round-trip on track.json."""
+    shooter = _box(10, 10, 40, 80)
+    processed_root = tmp_path / "processed"
+    path = save_track_sidecar(
+        "shot-phone-002",
+        "run-001",
+        [shooter],
+        [1],
+        source_type="phone",
+        processed_root=processed_root,
+        model_hashes={"reid": "abc", "jersey": "def"},
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["model_hashes"] == {"reid": "abc", "jersey": "def"}

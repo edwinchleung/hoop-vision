@@ -17,7 +17,7 @@ COCO `sports ball` is not the ball model. Use `basketball-ball.pt`.
 
 ### Shooter lock by source
 
-Phone clips run the player detector only (`detect_people_frame`); the ball model is not inferred per frame. Broadcast shooter lock runs both player and ball detectors on every frame.
+Phone clips track players with the player model only; the ball model is not inferred per frame. Broadcast shooter lock tracks players and runs the ball detector on every frame.
 
 `load_basketball_detector` still requires both weight files on disk even when a run only locks phone clips.
 
@@ -42,7 +42,7 @@ Jersey-assisted identity needs a local jersey detector:
 
 `try_load_jersey_reader` returns `None` when neither file is present; jersey-only lock then raises `FileNotFoundError` from `lock_phone_shooter` / `lock_clip`. ONNX is used when `.pt` is absent.
 
-Optional `track.json` `model_hashes` for `reid` and `jersey` may record local identity weight provenance; `meta.json` `model_ids` / `model_hashes` remain detector and pose only (see [schema.md](schema.md)).
+When local ReID or jersey files are present, lock writes their content hashes on optional `track.json` `model_hashes`. `meta.json` `model_ids` / `model_hashes` remain detector and pose only (see [schema.md](schema.md)).
 
 ## Pose weights
 

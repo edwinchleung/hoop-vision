@@ -18,11 +18,16 @@ from hoop_vision.ingest.detect import (
     load_basketball_detector,
 )
 from hoop_vision.ingest.identity import JerseyVote
-from hoop_vision.ingest.jersey import read_jersey_number, try_load_jersey_reader
+from hoop_vision.ingest.jersey import (
+    read_jersey_number,
+    resolve_jersey_weights,
+    try_load_jersey_reader,
+)
 from hoop_vision.ingest.phone import PersonBox, PhoneTrack, lock_phone_shooter, save_track_sidecar
 from hoop_vision.ingest.team_color import label_team_colors_clip
-from hoop_vision.ingest.track import track_players
+from hoop_vision.ingest.track import player_reid_weights_path, track_players
 from hoop_vision.ingest.tracked import TrackedPerson
+from hoop_vision.versioning import file_sha256
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +40,7 @@ class ShooterLockSnapshot:
     jersey_number: int | None = None
     identity_uncertain: tuple[bool, ...] | None = None
     team_color: str | None = None
+    model_hashes: dict[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +145,7 @@ def save_shooter_lock_snapshot(
         jersey_number=snapshot.jersey_number,
         identity_uncertain=snapshot.identity_uncertain,
         team_color=snapshot.team_color,
+        model_hashes=snapshot.model_hashes,
     )
 
 
@@ -159,7 +166,22 @@ def _snapshot_from_track(
         jersey_number=jersey_number,
         identity_uncertain=uncertain,
         team_color=team_color,
+        model_hashes=_identity_model_hashes() or None,
     )
+
+
+def _identity_model_hashes() -> dict[str, str]:
+    """Return content hashes for local ReID and jersey weights when those files exist."""
+    hashes: dict[str, str] = {}
+    reid_path = player_reid_weights_path()
+    if reid_path.is_file():
+        hashes["reid"] = file_sha256(reid_path)
+    try:
+        jersey_path = resolve_jersey_weights()
+    except FileNotFoundError:
+        return hashes
+    hashes["jersey"] = file_sha256(jersey_path)
+    return hashes
 
 
 def _collect_tracks(
