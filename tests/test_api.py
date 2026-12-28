@@ -1,0 +1,189 @@
+"""FastAPI service: health, uploads, catalog, library, and fixture mode."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from hoop_vision.app.pipeline import process_upload
+from hoop_vision.app.view import UNSCORABLE_WARNING
+
+
+@pytest.fixture
+def data_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Temp HOOP_DATA_ROOT with fixture mode enabled."""
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    monkeypatch.setenv("HOOP_DATA_ROOT", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
+def client(data_root: Path) -> TestClient:
+    """Test client bound to the temp data root."""
+    from hoop_vision.api import create_app
+
+    return TestClient(create_app())
+
+
+def test_health_returns_ok(client: TestClient) -> None:
+    """GET /health returns plain text ok."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.text == "ok"
+
+
+def test_status_fixture_mode(client: TestClient) -> None:
+    """GET /status reports fixture mode without requiring weights."""
+    response = client.get("/status")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["fixture"] is True
+    assert payload["device"] == "cpu"
+    assert payload["data_root"]
+    assert payload["pipeline_version"]
+    assert payload["schema_version"] == 1
+    assert "models" in payload
+    assert "library" in payload
+
+
+def _poll_upload(client: TestClient, job_id: str, *, timeout_s: float = 30.0) -> dict:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        response = client.get(f"/uploads/{job_id}")
+        assert response.status_code == 200
+        body = response.json()
+        if body["status"] in {"succeeded", "failed"}:
+            return body
+        time.sleep(0.05)
+    raise AssertionError(f"upload job {job_id} did not finish")
+
+
+def test_fixture_upload_pipeline(client: TestClient, data_root: Path) -> None:
+    """Fixture upload completes with curry/booker match, warning, and pose arrays."""
+    response = client.post(
+        "/uploads",
+        files={"file": ("clip.mp4", b"fixture-bytes", "video/mp4")},
+    )
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    assert response.json()["status"] == "queued"
+
+    finished = _poll_upload(client, job_id)
+    assert finished["status"] == "succeeded"
+    result = finished["result"]
+    assert result is not None
+    assert result["shot_id"]
+    assert result["run_id"]
+    assert result["match"]["base_player_id"] == "curry"
+    assert result["match"]["upper_player_id"] == "booker"
+    assert result["match"]["base_distance"] is not None
+    assert result["match"]["upper_distance"] is not None
+    deltas = result["match"]["deltas"]
+    assert isinstance(deltas["coaching"], list)
+    assert len(deltas["coaching"]) > 0
+    assert result["warning"] == UNSCORABLE_WARNING
+    assert result["quality_flags"]
+    assert result["labels"]
+    assert result["match_pose_placeholder"] is False
+    assert result["fps"] > 0
+    assert len(result["keypoints_2d"]) > 0
+    assert len(result["scores"]) > 0
+    assert len(result["timestamps"]) > 0
+
+
+def test_reprocess_creates_new_run_id(client: TestClient) -> None:
+    """Uploading the same fixture clip again yields a different run_id."""
+    files = {"file": ("same-clip.mp4", b"fixture-bytes", "video/mp4")}
+    first = client.post("/uploads", files=files)
+    assert first.status_code == 202
+    first_body = _poll_upload(client, first.json()["job_id"])
+    assert first_body["status"] == "succeeded"
+
+    second = client.post("/uploads", files=files)
+    assert second.status_code == 202
+    second_body = _poll_upload(client, second.json()["job_id"])
+    assert second_body["status"] == "succeeded"
+    assert first_body["result"]["shot_id"] == second_body["result"]["shot_id"]
+    assert first_body["result"]["run_id"] != second_body["result"]["run_id"]
+
+
+def test_list_shots_includes_fixture_upload(client: TestClient) -> None:
+    """GET /shots lists a completed fixture upload."""
+    upload = client.post(
+        "/uploads",
+        files={"file": ("listed.mp4", b"fixture-bytes", "video/mp4")},
+    )
+    finished = _poll_upload(client, upload.json()["job_id"])
+    shot_id = finished["result"]["shot_id"]
+
+    listed = client.get("/shots")
+    assert listed.status_code == 200
+    shots = listed.json()["shots"]
+    ids = {row["shot_id"] for row in shots}
+    assert shot_id in ids
+    row = next(item for item in shots if item["shot_id"] == shot_id)
+    assert "record_dir" not in row
+    assert row["run_id"] == finished["result"]["run_id"]
+
+
+def test_library_missing_returns_empty(client: TestClient) -> None:
+    """GET /library without library.json returns missing flag."""
+    response = client.get("/library")
+    assert response.status_code == 200
+    assert response.json() == {"players": [], "missing": True}
+
+
+def test_library_lists_players(data_root: Path, client: TestClient) -> None:
+    """GET /library reads player ids from library.json."""
+    library_dir = data_root / "library"
+    library_dir.mkdir(parents=True)
+    index = {
+        "players": [
+            {
+                "player_id": "curry",
+                "player_name": "Stephen Curry",
+                "base_features": {"hip_drop": 0.1},
+                "upper_features": {"release_angle": 45.0},
+            }
+        ]
+    }
+    (library_dir / "library.json").write_text(json.dumps(index), encoding="utf-8")
+
+    response = client.get("/library")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["missing"] is False
+    assert body["players"] == [{"player_id": "curry", "player_name": "Stephen Curry"}]
+
+
+def test_concurrent_upload_returns_409(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second upload while one is running returns 409."""
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_upload(*args, **kwargs):  # type: ignore[no-untyped-def]
+        started.set()
+        release.wait(timeout=5.0)
+        return process_upload(*args, **kwargs)
+
+    monkeypatch.setattr("hoop_vision.api.jobs.process_upload", slow_upload)
+
+    files = {"file": ("slow.mp4", b"fixture-bytes", "video/mp4")}
+    first = client.post("/uploads", files=files)
+    assert first.status_code == 202
+    assert started.wait(timeout=5.0)
+
+    second = client.post("/uploads", files=files)
+    assert second.status_code == 409
+
+    release.set()
+    finished = _poll_upload(client, first.json()["job_id"])
+    assert finished["status"] == "succeeded"

@@ -1,0 +1,244 @@
+"""FastAPI application factory and HTTP routes."""
+
+from __future__ import annotations
+
+import os
+from typing import Annotated
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse, Response
+
+from hoop_vision.api.jobs import UploadJobManager
+from hoop_vision.api.payloads import (
+    catalog_row_payload,
+    pose_endpoint_payload,
+    shot_detail_payload,
+)
+from hoop_vision.api.preview import jpeg_from_shot_record, jpeg_from_video_bytes
+from hoop_vision.app.pipeline import fixture_mode
+from hoop_vision.data.paths import resolve_data_roots, resolve_library_root
+from hoop_vision.data.records import list_shots, load_shot
+from hoop_vision.data.schema import SOURCE_TYPES
+from hoop_vision.ingest.detect import (
+    BALL_WEIGHTS_NAME,
+    PLAYERS_WEIGHTS_NAME,
+    resolve_model_root,
+)
+from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
+from hoop_vision.pose.extract import pose_weights_path, resolve_pose_device
+from hoop_vision.versioning import PIPELINE_VERSION, SCHEMA_VERSION
+
+SHOOTING_SIDES = frozenset({"left", "right"})
+
+
+def create_app() -> FastAPI:
+    """Build the HoopVision HTTP API."""
+    app = FastAPI(title="HoopVision API")
+    jobs = UploadJobManager()
+
+    @app.get("/health")
+    def health() -> PlainTextResponse:
+        """Liveness probe."""
+        return PlainTextResponse("ok")
+
+    @app.get("/status")
+    def status() -> dict[str, object]:
+        """Report fixture mode, roots, versions, and artifact availability."""
+        model_root = resolve_model_root()
+        library_root = resolve_library_root()
+        return {
+            "fixture": fixture_mode(),
+            "device": resolve_pose_device(),
+            "data_root": _display_data_root(),
+            "model_root": str(model_root),
+            "pipeline_version": PIPELINE_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "models": {
+                "players": (model_root / PLAYERS_WEIGHTS_NAME).is_file(),
+                "ball": (model_root / BALL_WEIGHTS_NAME).is_file(),
+                "pose": pose_weights_path(model_root).is_file(),
+            },
+            "library": (library_root / LIBRARY_INDEX_NAME).is_file(),
+        }
+
+    @app.post("/uploads", status_code=202)
+    async def create_upload(
+        file: Annotated[UploadFile, File()],
+        source_type: Annotated[str, Form()] = "phone",
+        shooting_side: Annotated[str, Form()] = "right",
+        click_x: Annotated[float | None, Form()] = None,
+        click_y: Annotated[float | None, Form()] = None,
+    ) -> dict[str, object]:
+        """Queue a single-flight upload job."""
+        body = await file.read()
+        if not body:
+            raise HTTPException(status_code=400, detail="upload is empty")
+        if source_type not in SOURCE_TYPES:
+            raise HTTPException(status_code=400, detail="invalid source_type")
+        if shooting_side not in SHOOTING_SIDES:
+            raise HTTPException(status_code=400, detail="invalid shooting_side")
+        click_xy = None
+        if click_x is not None and click_y is not None:
+            click_xy = (float(click_x), float(click_y))
+        processed_root, catalog_path = resolve_data_roots()
+        filename = file.filename or "upload.mp4"
+        job = jobs.try_start_job(
+            video_bytes=body,
+            filename=filename,
+            source_type=source_type,
+            shooting_side=shooting_side,
+            click_xy=click_xy,
+            processed_root=processed_root,
+            catalog_path=catalog_path,
+        )
+        if job is None:
+            raise HTTPException(status_code=409, detail="upload already in progress")
+        return {"job_id": job.job_id, "status": "queued"}
+
+    @app.get("/uploads/{job_id}")
+    def get_upload(job_id: str) -> dict[str, object]:
+        """Return upload job status and result payload."""
+        job = jobs.get_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return jobs.job_snapshot(job)
+
+    @app.get("/shots")
+    def get_shots(
+        shot_id: str | None = None,
+        player_name: str | None = None,
+        source_type: str | None = None,
+    ) -> dict[str, object]:
+        """List catalog rows with optional filters."""
+        _processed, catalog_path = resolve_data_roots()
+        rows = list_shots(
+            shot_id=shot_id,
+            player_name=player_name,
+            source_type=source_type,
+            catalog_path=catalog_path,
+        )
+        return {"shots": [catalog_row_payload(row) for row in rows]}
+
+    @app.get("/shots/{shot_id}/{run_id}")
+    def get_shot_detail(shot_id: str, run_id: str) -> dict[str, object]:
+        """Load one shot record with phases and features."""
+        processed_root, catalog_path = resolve_data_roots()
+        try:
+            record = load_shot(
+                shot_id,
+                run_id,
+                processed_root=processed_root,
+                catalog_path=catalog_path,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="shot not found") from exc
+        return shot_detail_payload(record)
+
+    @app.get("/shots/{shot_id}/{run_id}/pose")
+    def get_shot_pose(shot_id: str, run_id: str) -> dict[str, object]:
+        """Return pose playback arrays for a stored shot."""
+        processed_root, catalog_path = resolve_data_roots()
+        try:
+            record = load_shot(
+                shot_id,
+                run_id,
+                processed_root=processed_root,
+                catalog_path=catalog_path,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="shot not found") from exc
+        return pose_endpoint_payload(record)
+
+    @app.get("/frames/{shot_id}/{run_id}/preview")
+    def get_frame_preview(shot_id: str, run_id: str) -> Response:
+        """Return a JPEG preview from stored pose overlays."""
+        processed_root, catalog_path = resolve_data_roots()
+        try:
+            record = load_shot(
+                shot_id,
+                run_id,
+                processed_root=processed_root,
+                catalog_path=catalog_path,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="shot not found") from exc
+        try:
+            jpeg = jpeg_from_shot_record(record)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="preview unavailable") from exc
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.post("/preview")
+    async def preview_upload(file: Annotated[UploadFile, File()]) -> Response:
+        """Return a JPEG of the first frame from an uploaded video."""
+        body = await file.read()
+        try:
+            jpeg = jpeg_from_video_bytes(body, filename=file.filename or "clip.mp4")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.get("/library")
+    def get_library() -> dict[str, object]:
+        """List library players or report a missing index."""
+        library_root = resolve_library_root()
+        index_path = library_root / LIBRARY_INDEX_NAME
+        if not index_path.is_file():
+            return {"players": [], "missing": True}
+        players = load_library(library_root)
+        return {
+            "players": [
+                {"player_id": player.player_id, "player_name": player.player_name}
+                for player in players
+            ],
+            "missing": False,
+        }
+
+    @app.get("/library/{player_id}")
+    def get_library_player(player_id: str) -> dict[str, object]:
+        """Return one library player's canonical Base and Upper features."""
+        library_root = resolve_library_root()
+        try:
+            players = load_library(library_root)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="library not found") from exc
+        match = next((player for player in players if player.player_id == player_id), None)
+        if match is None:
+            raise HTTPException(status_code=404, detail="player not found")
+        latest_shot_id, latest_run_id = _latest_catalog_for_player(player_id)
+        return {
+            "player_id": match.player_id,
+            "player_name": match.player_name,
+            "base_features": dict(match.base_features),
+            "upper_features": dict(match.upper_features),
+            "latest_shot_id": latest_shot_id,
+            "latest_run_id": latest_run_id,
+        }
+
+    return app
+
+
+app = create_app()
+
+
+def _display_data_root() -> str:
+    """Return the configured data root or the package default label."""
+    env_root = os.environ.get("HOOP_DATA_ROOT", "").strip()
+    if env_root:
+        return env_root
+    return "data"
+
+
+def _latest_catalog_for_player(player_id: str) -> tuple[str | None, str | None]:
+    """Return the newest catalog row whose labels.player_id matches."""
+    _processed, catalog_path = resolve_data_roots()
+    matches = [
+        row
+        for row in list_shots(catalog_path=catalog_path)
+        if row.labels.get("player_id") == player_id
+    ]
+    if not matches:
+        return None, None
+    matches.sort(key=lambda row: row.created_at, reverse=True)
+    newest = matches[0]
+    return newest.shot_id, newest.run_id

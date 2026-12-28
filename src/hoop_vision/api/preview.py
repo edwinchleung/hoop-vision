@@ -1,0 +1,51 @@
+"""JPEG previews from uploaded video bytes or stored pose keypoints."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from hoop_vision.app.view import overlay_frames
+from hoop_vision.data.schema import ShotRecord
+from hoop_vision.pose.extract import read_video_frames
+
+
+def jpeg_from_video_bytes(video_bytes: bytes, *, filename: str = "clip.mp4") -> bytes:
+    """Return a JPEG of the first decoded video frame."""
+    if not video_bytes:
+        raise ValueError("upload is empty")
+    suffix = Path(filename).suffix or ".mp4"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
+        handle.write(video_bytes)
+        temp_path = Path(handle.name)
+    try:
+        frames, _fps = read_video_frames(temp_path)
+        return _encode_jpeg_bgr(frames[0])
+    except (FileNotFoundError, ValueError) as exc:
+        raise ValueError("video is unreadable") from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def jpeg_from_shot_record(record: ShotRecord) -> bytes:
+    """Return a JPEG preview from stored pose keypoints when no source video exists."""
+    joints = (
+        record.keypoints_2d_smooth
+        if record.keypoints_2d_smooth is not None
+        else record.keypoints_2d
+    )
+    overlay = overlay_frames(joints, record.scores)
+    if overlay.shape[0] <= 0:
+        raise ValueError("shot has no frames")
+    return _encode_jpeg_bgr(overlay[0])
+
+
+def _encode_jpeg_bgr(frame_bgr: np.ndarray) -> bytes:
+    """Encode a BGR image as JPEG bytes."""
+    success, encoded = cv2.imencode(".jpg", frame_bgr)
+    if not success:
+        raise ValueError("failed to encode preview jpeg")
+    return encoded.tobytes()
