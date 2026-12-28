@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { StatusSchema } from "@/lib/contracts";
+import {
+  FIXTURE_UPLOAD_RESULT,
+  StatusSchema,
+  UploadResultSchema,
+} from "@/lib/contracts";
 
 describe("StatusSchema", () => {
   it("rejects malformed status payloads", () => {
@@ -23,5 +27,20 @@ describe("StatusSchema", () => {
       library: false,
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe("UploadResultSchema", () => {
+  it("accepts a fixture-like payload", () => {
+    const result = UploadResultSchema.safeParse(FIXTURE_UPLOAD_RESULT);
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects a missing match block", () => {
+    const result = UploadResultSchema.safeParse({
+      ...FIXTURE_UPLOAD_RESULT,
+      match: undefined,
+    });
+    expect(result.success).toBe(false);
   });
 });

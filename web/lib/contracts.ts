@@ -16,3 +16,130 @@ export const StatusSchema = z.object({
 });
 
 export type StatusPayload = z.infer<typeof StatusSchema>;
+
+export const JobStageSchema = z.enum([
+  "upload",
+  "lock",
+  "pose",
+  "match",
+  "done",
+]);
+
+export type JobStage = z.infer<typeof JobStageSchema>;
+
+export const JobStatusSchema = z.enum([
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+]);
+
+export type JobStatus = z.infer<typeof JobStatusSchema>;
+
+export const CoachingDeltasSchema = z.object({
+  hip_drop: z.number(),
+  stance_width: z.number(),
+  knee_flexion_mean: z.number(),
+  elbow_flare: z.number(),
+  set_point_height: z.number(),
+  release_angle: z.number(),
+  wrist_path_mean: z.number(),
+  coaching: z.array(z.string()),
+});
+
+export type CoachingDeltas = z.infer<typeof CoachingDeltasSchema>;
+
+export const MatchResultSchema = z.object({
+  base_player_id: z.string(),
+  upper_player_id: z.string(),
+  base_distance: z.number(),
+  upper_distance: z.number(),
+  deltas: CoachingDeltasSchema,
+});
+
+export type MatchResult = z.infer<typeof MatchResultSchema>;
+
+export const UploadResultSchema = z.object({
+  shot_id: z.string(),
+  run_id: z.string(),
+  match: MatchResultSchema,
+  quality_flags: z.array(z.string()),
+  labels: z.record(z.string(), z.string()),
+  warning: z.string().nullable(),
+  match_pose_placeholder: z.boolean(),
+  fps: z.number(),
+  keypoints_2d: z.array(z.array(z.tuple([z.number(), z.number()]))),
+  scores: z.array(z.array(z.number())),
+  timestamps: z.array(z.number()),
+});
+
+export type UploadResult = z.infer<typeof UploadResultSchema>;
+
+export const UploadJobSchema = z.object({
+  job_id: z.string(),
+  status: JobStatusSchema,
+  stage: JobStageSchema,
+  error: z.string().nullable(),
+  result: UploadResultSchema.nullable(),
+});
+
+export type UploadJob = z.infer<typeof UploadJobSchema>;
+
+export const DELTA_FIELDS = [
+  { key: "hip_drop", label: "Hip drop" },
+  { key: "stance_width", label: "Stance width" },
+  { key: "knee_flexion_mean", label: "Knee flexion (mean)" },
+  { key: "elbow_flare", label: "Elbow flare" },
+  { key: "set_point_height", label: "Set point height" },
+  { key: "release_angle", label: "Release angle" },
+  { key: "wrist_path_mean", label: "Wrist path (mean)" },
+] as const satisfies ReadonlyArray<{
+  key: keyof Omit<CoachingDeltas, "coaching">;
+  label: string;
+}>;
+
+export const LOCK_CLICK_ERROR_HINTS = [
+  "click is required",
+  "auto lock is unsure",
+  "click missed",
+] as const;
+
+export function jobNeedsLockClick(error: string | null | undefined): boolean {
+  if (!error) {
+    return false;
+  }
+  const lowered = error.toLowerCase();
+  return LOCK_CLICK_ERROR_HINTS.some((hint) => lowered.includes(hint));
+}
+
+/** Fixture-shaped upload result for tests and client validation. */
+export const FIXTURE_UPLOAD_RESULT: UploadResult = {
+  shot_id: "clip",
+  run_id: "run-fixture",
+  match: {
+    base_player_id: "curry",
+    upper_player_id: "booker",
+    base_distance: 0.12,
+    upper_distance: 0.18,
+    deltas: {
+      hip_drop: 0.01,
+      stance_width: 0.01,
+      knee_flexion_mean: 1,
+      elbow_flare: 0.01,
+      set_point_height: -0.02,
+      release_angle: 1,
+      wrist_path_mean: 0.01,
+      coaching: ["knee bend is shallower than curry"],
+    },
+  },
+  quality_flags: ["cropped_body"],
+  labels: { camera_view: "sideline" },
+  warning: "This clip may be unscorable.",
+  match_pose_placeholder: false,
+  fps: 30,
+  keypoints_2d: Array.from({ length: 8 }, () =>
+    Array.from({ length: 17 }, (_, joint) => [joint * 4, joint * 3] as [number, number]),
+  ),
+  scores: Array.from({ length: 8 }, () => Array.from({ length: 17 }, () => 0.95)),
+  timestamps: Array.from({ length: 8 }, (_, index) => index / 30),
+};
