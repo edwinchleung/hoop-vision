@@ -14,6 +14,8 @@ from hoop_vision.ingest.detect import (
     _as_numpy,
     _class_name,
     _keep_class,
+    _should_merge_players,
+    _union_boxes,
     resolve_model_root,
 )
 from hoop_vision.ingest.phone import PersonBox
@@ -61,9 +63,14 @@ def track_players(
     tracker = resolve_tracker_config(model_root)
     model = detector.player_model
     tracked_frames: list[list[TrackedPerson]] = []
-    for frame in frames:
-        results = model.track(frame, persist=True, tracker=tracker, verbose=False)
-        tracked_frames.append(_tracked_people_from_results(model, results))
+    for index, frame in enumerate(frames):
+        results = model.track(
+            frame,
+            persist=index > 0,
+            tracker=tracker,
+            verbose=False,
+        )
+        tracked_frames.append(_merge_tracked_people(_tracked_people_from_results(model, results)))
     return tracked_frames
 
 
@@ -118,6 +125,43 @@ def _tracked_people_from_results(model: object, results: object) -> list[Tracked
         )
         tracked.append(TrackedPerson(track_id=track_id, box=box))
     return tracked
+
+
+def _merge_tracked_people(people: list[TrackedPerson]) -> list[TrackedPerson]:
+    """Union stacked partial-body tracks into one shooter while keeping a track id."""
+    merged = list(people)
+    changed = True
+    while changed:
+        changed = False
+        next_people: list[TrackedPerson] = []
+        used = [False] * len(merged)
+        for index, person in enumerate(merged):
+            if used[index]:
+                continue
+            current = person
+            used[index] = True
+            for other_index in range(index + 1, len(merged)):
+                if used[other_index]:
+                    continue
+                other = merged[other_index]
+                if _should_merge_players(current.box, other.box):
+                    current = TrackedPerson(
+                        track_id=_preferred_track_id(current, other),
+                        box=_union_boxes(current.box, other.box),
+                    )
+                    used[other_index] = True
+                    changed = True
+            next_people.append(current)
+        merged = next_people
+    return merged
+
+
+def _preferred_track_id(first: TrackedPerson, second: TrackedPerson) -> int:
+    first_score = first.box.score if first.box.score is not None else 0.0
+    second_score = second.box.score if second.box.score is not None else 0.0
+    if second_score > first_score:
+        return second.track_id
+    return first.track_id
 
 
 def _track_id_at_index(track_ids: np.ndarray, index: int) -> int | None:

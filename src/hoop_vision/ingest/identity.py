@@ -206,15 +206,19 @@ def _select_seed(
         raise ValueError("could not select an initial shooter")
 
     if click_xy is not None and jersey_number is not None:
-        jersey_seed = _jersey_seed(tracked_frames, jersey_reads, jersey_number)
-        if jersey_seed is not None and jersey_seed[0].track_id != chosen.track_id:
+        jersey_track = _track_for_jersey(
+            tracked_frames[click_frame],
+            jersey_reads[click_frame],
+            jersey_number,
+        )
+        if jersey_track is not None and jersey_track.track_id != chosen.track_id:
             raise IdentityConflictError(
                 "click and jersey number select different players; provide a new click or number"
             )
         chosen_read = _read_for_track(
             chosen,
-            tracked_frames[seed_frame],
-            jersey_reads[seed_frame],
+            tracked_frames[click_frame],
+            jersey_reads[click_frame],
         )
         if _conflicts_with_jersey(chosen_read, jersey_number):
             raise IdentityConflictError(

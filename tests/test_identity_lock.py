@@ -106,6 +106,31 @@ def test_click_and_matching_jersey_stays_on_player() -> None:
     assert result.boxes[1] == shooter_later
 
 
+def test_click_and_later_jersey_on_reided_track_does_not_raise() -> None:
+    """A later jersey read confirms the clicked shooter even if the tracker id changed."""
+    shooter = _box(10, 10, 40, 80)
+    other = _box(100, 10, 130, 80)
+    shooter_later = _box(12, 12, 42, 82)
+    tracked = [
+        [_tracked(1, shooter), _tracked(2, other)],
+        [_tracked(9, shooter_later), _tracked(2, other)],
+    ]
+    reads = [
+        [_jersey(None, 0.0), _jersey(5, 0.9)],
+        [_jersey(23, 0.9), _jersey(5, 0.2)],
+    ]
+
+    result = lock_shooter_identity(
+        tracked,
+        click_xy=(20.0, 30.0),
+        jersey_number=23,
+        per_frame_jersey_reads=reads,
+    )
+
+    assert result.boxes[0] == shooter
+    assert result.boxes[1] == shooter_later
+
+
 def test_conflicting_click_and_jersey_raises() -> None:
     """Conflicting click and jersey raise instead of silently swapping."""
     shooter = _box(10, 10, 40, 80)

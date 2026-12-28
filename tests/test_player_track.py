@@ -120,7 +120,40 @@ def test_track_uses_persist_true(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     model = _TrackRecordingModel([frame])
     track_players([np.zeros((8, 8, 3), dtype=np.uint8)], _detector(model), model_root=model_root)
 
-    assert model.calls == [{"persist": True, "tracker": BYTE_TRACK_TRACKER}]
+    assert model.calls == [{"persist": False, "tracker": BYTE_TRACK_TRACKER}]
+
+
+def test_tracker_resets_persist_on_the_first_frame(tmp_path: Path) -> None:
+    """A new clip starts with persist=False so reused detectors do not keep old tracks."""
+    model_root = tmp_path / "models"
+    model_root.mkdir()
+    frame_a = _StubResult(_StubBoxes([[0, 0, 10, 10]], [1.0], cls=[0], ids=[1]))
+    frame_b = _StubResult(_StubBoxes([[1, 1, 11, 11]], [1.0], cls=[0], ids=[1]))
+    model = _TrackRecordingModel([frame_a, frame_b])
+    frames = [np.zeros((8, 8, 3), dtype=np.uint8) for _ in range(2)]
+
+    track_players(frames, _detector(model), model_root=model_root)
+
+    assert [call["persist"] for call in model.calls] == [False, True]
+
+
+def test_stacked_partial_boxes_merge_into_one_track() -> None:
+    """Upper and lower body tracks of one player merge into a single shooter box."""
+    frame = _StubResult(
+        _StubBoxes(
+            [[10, 10, 40, 50], [12, 48, 38, 90]],
+            [0.9, 0.8],
+            cls=[0, 0],
+            ids=[1, 2],
+        )
+    )
+    model = _TrackRecordingModel([frame])
+
+    tracked = track_players([np.zeros((100, 80, 3), dtype=np.uint8)], _detector(model))
+
+    assert len(tracked[0]) == 1
+    assert tracked[0][0].box.y1 == 10
+    assert tracked[0][0].box.y2 == 90
 
 
 def test_non_player_classes_are_filtered() -> None:

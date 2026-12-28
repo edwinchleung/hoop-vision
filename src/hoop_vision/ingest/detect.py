@@ -104,7 +104,7 @@ def detect_people_frame(detector: BasketballDetector, frame_bgr: np.ndarray) -> 
         for row, score, class_name in _predict_boxes(detector.player_model, frame_bgr)
         if _keep_class(detector.player_model, class_name, PLAYER_CLASS_NAMES)
     ]
-    return _merge_player_boxes(people)
+    return merge_player_boxes(people)
 
 
 def detect_ball_frame(detector: BasketballDetector, frame_bgr: np.ndarray) -> BallBox | None:
@@ -161,7 +161,7 @@ def _predict_boxes(model: object, frame_bgr: np.ndarray) -> list[tuple[np.ndarra
     return predicted
 
 
-def _merge_player_boxes(people: list[PersonBox]) -> list[PersonBox]:
+def merge_player_boxes(people: list[PersonBox]) -> list[PersonBox]:
     """Union overlapping or stacked partial-body player boxes into one shooter box."""
     merged = list(people)
     changed = True
