@@ -23,6 +23,27 @@ Phone clips run the player detector only (`detect_people_frame`); the ball model
 
 A library manifest build loads the detector bundle and RTMW3D-X once and reuses those instances for every clip.
 
+## Tracking and identity weights
+
+Player tracking uses Ultralytics ByteTrack by default. When `player-reid.onnx` is present under `HOOP_MODEL_ROOT`, lock runs BoT-SORT with that local ReID model for appearance-assisted track IDs.
+
+| File | Role |
+|------|------|
+| `player-reid.onnx` | Optional ReID appearance model for BoT-SORT |
+
+Loaders never download missing weights. Without `player-reid.onnx`, tracking falls back to built-in ByteTrack (no ReID).
+
+Jersey-assisted identity needs a local jersey detector:
+
+| File | Role |
+|------|------|
+| `jersey-number.pt` | Jersey YOLO weights (preferred when both exist) |
+| `jersey-number.onnx` | Jersey ONNX weights |
+
+`try_load_jersey_reader` returns `None` when neither file is present; jersey-only lock then raises `FileNotFoundError` from `lock_phone_shooter` / `lock_clip`. ONNX is used when `.pt` is absent.
+
+Optional `track.json` `model_hashes` for `reid` and `jersey` may record local identity weight provenance; `meta.json` `model_ids` / `model_hashes` remain detector and pose only (see [schema.md](schema.md)).
+
 ## Pose weights
 
 Pose extraction uses RTMW3D-X only inside the T8 shooter crop:

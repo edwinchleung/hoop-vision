@@ -16,6 +16,7 @@ from hoop_vision.qa.metrics import (
     center_error,
     crop_jitter_rms,
     id_switch_count,
+    identity_consistency,
     lock_iou,
     max_joint_jump,
     mean_confidence,
@@ -34,6 +35,13 @@ def test_lock_iou_is_one_for_identical_boxes() -> None:
     """Identical predicted and labeled boxes score IoU 1."""
     boxes = np.array([[10.0, 10.0, 30.0, 40.0], [12.0, 11.0, 32.0, 41.0]])
     assert lock_iou(boxes, boxes) == 1.0
+
+
+def test_identity_consistency_counts_matching_frames() -> None:
+    """Identity consistency is the fraction of frames above the IoU cutoff."""
+    label = np.array([[0.0, 0.0, 10.0, 10.0], [0.0, 0.0, 10.0, 10.0]])
+    pred = np.array([[0.0, 0.0, 10.0, 10.0], [50.0, 50.0, 60.0, 60.0]])
+    assert identity_consistency(pred, label) == 0.5
 
 
 def test_center_error_is_zero_for_identical_boxes() -> None:
@@ -92,6 +100,7 @@ def test_good_fixture_passes(tmp_path: Path) -> None:
     assert report.passed is True
     assert report.failures == []
     assert report.metrics["lock_iou"] >= DEFAULT_THRESHOLDS.min_lock_iou
+    assert report.metrics["identity_consistency"] == 1.0
     assert report.metrics["id_switch_count"] == 0
     assert report.metrics["overlay_frame_count"] > 0
 
@@ -123,6 +132,7 @@ def test_report_json_contains_passed_and_failures(tmp_path: Path) -> None:
     assert payload["failures"]
     assert set(payload["metrics"]) >= {
         "lock_iou",
+        "identity_consistency",
         "center_error",
         "id_switch_count",
         "crop_jitter_rms",

@@ -8,13 +8,13 @@ HoopVision turns a jumpshot clip into a versioned shot record, then serves that 
 lock → crop → RTMW3D → dip/set/release → Base/Upper DTW → FastAPI → Next /api/*
 ```
 
-1. **Lock** (`ingest/`): detect the shooter on phone or broadcast frames and keep a padded track.
+1. **Lock** (`ingest/`): detect players with basketball-tuned YOLO, track with ByteTrack or local BoT-SORT+ReID, then fuse click, jersey, and team-color cues so the same shooter stays locked through crossovers and ID swaps. Multi-player clips need a click or jersey; single-player clips lock without cues. Optional `track.json` stores boxes plus identity metadata.
 2. **Crop** (`ingest/`): stabilize a shooter ROI from the lock.
 3. **RTMW3D** (`pose/`): extract COCO-17 3D/2D joints on the crop, then smooth.
 4. **Phases** (`shot/`): detect dip, set, and release and compute kinematic features.
 5. **Match** (`match/`): compare Base and Upper Release motion to the NBA library with DTW. Matching uses shooting motion, not body ratios.
 6. **HTTP** (`api/`): FastAPI serves health, status, uploads, catalog, pose, and shot payloads.
-7. **UI** (`web/`): Next.js App Router pages call this app's `/api/*` routes; those handlers proxy to FastAPI.
+7. **UI** (`web/`): Next.js App Router pages call this app's `/api/*` routes; those handlers proxy to FastAPI. Creator uploads accept optional jersey number and a click-frame scrubber so users pick the shooter on a preview frame.
 
 `app/` holds Jumpshot Creator pipeline and view helpers used by the API. `data/` loads and catalogs versioned records. `qa/` writes numeric visual reports and contact sheets. `versioning/` stamps `schema_version`, `pipeline_version`, model IDs/hashes, `git_sha`, and `run_id`. `harness/` holds agent doctor, verify, and live-eval helpers; thin CLIs live in `scripts/`.
 

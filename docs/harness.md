@@ -37,7 +37,7 @@ GitHub PRs merge on CPU CI. Live GPU eval is a local optional gate, not a merge 
 | Work | Needs |
 |------|--------|
 | CPU verify, pytest, synthetic QA, fixture UI, Playwright | CPU; no NBA clips or model weights |
-| Live upload processing | `basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`, and `library.json` |
+| Live upload processing | `basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`, and `library.json`. Optional `player-reid.onnx` and jersey weights improve multi-player identity lock |
 | CUDA pose | GPU image / CUDA ONNX Runtime and `HOOP_DEVICE=cuda` |
 | Live eval | Test clip `data/raw/test-jumpshot.mp4`, weights, and `library.json`; refuses fixture mode |
 

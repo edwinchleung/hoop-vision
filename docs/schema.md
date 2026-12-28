@@ -99,6 +99,10 @@ Phone or broadcast shooter lock sidecar. Missing `track.json` is valid for exist
 | `source_type` | `"phone"` \| `"broadcast"` |
 | `boxes` | list of `[x1, y1, x2, y2]` per frame |
 | `track_ids` | list of ints per frame (`1` is the locked shooter) |
+| `jersey_number` | optional int cue used for lock |
+| `identity_uncertain` | optional list of bools, one per frame |
+| `team_color` | optional str cue (`home` / `away` or hex) |
+| `model_hashes` | optional `{reid, jersey}` content hashes for identity weights used during lock |
 
 ## `crop.json` (optional)
 

@@ -94,6 +94,28 @@ def _box(x1: float, y1: float, x2: float, y2: float) -> PersonBox:
     return PersonBox(x1=x1, y1=y1, x2=x2, y2=y2)
 
 
+def test_multi_player_phone_clip_without_cue_raises() -> None:
+    """Library-style phone lock fails when two players appear without a cue."""
+    from hoop_vision.ingest.clip_lock import lock_clip
+
+    player_a = _box(10.0, 10.0, 40.0, 90.0)
+    player_b = _box(180.0, 10.0, 280.0, 150.0)
+    detector = BasketballDetector(
+        player_weights=Path("players.pt"),
+        ball_weights=Path("ball.pt"),
+        player_model=_StubYolo(
+            xyxy=[player_a.as_xyxy(), player_b.as_xyxy()],
+            conf=[0.9, 0.85],
+            cls=[4, 4],
+        ),
+        ball_model=_RaisingModel(),
+    )
+    frame = np.zeros((200, 300, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="click or jersey"):
+        lock_clip([frame], "phone", 300, 200, detector=detector)
+
+
 def test_phone_lock_and_crop_skips_ball_model() -> None:
     """Phone clips detect people only and never invoke the ball model."""
     from hoop_vision.ingest.clip_lock import lock_and_crop_frames

@@ -24,6 +24,17 @@ Required JSON object fields:
 | `license` | Non-empty string |
 | provenance | `source_url` **or** `provenance` (at least one non-empty string) |
 
+Optional lock cues (same semantics as Creator and library manifest entries):
+
+| Field | Rule |
+| ---- | ---- |
+| `jersey_number` | int `0`–`99` |
+| `click_x`, `click_y` | float pixel coordinates on the clip |
+| `click_frame` | int frame index for the click (defaults to `0`) |
+| `team_color` | `home`, `away`, or `#RRGGBB` hex |
+
+Clips with multiple visible players and no click or jersey fail lock during processing (recorded as **failed** or **rejected**, not a batch abort). Single-player clips process without cues.
+
 Missing video, missing sidecar, invalid sidecar, or `player_id` mismatch is an isolated **reject**. It does not abort the batch.
 
 ## Command

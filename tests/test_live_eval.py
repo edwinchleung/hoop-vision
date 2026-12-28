@@ -20,7 +20,7 @@ QUALITY_FLAGS = ("cropped_body",)
 MATCH_IDS = {"base_player_id": "curry", "upper_player_id": "booker"}
 META_STAMPS = {
     "schema_version": 1,
-    "pipeline_version": "0.4.0",
+    "pipeline_version": "0.5.0",
     "run_id": "shot-run-1",
     "git_sha": "abc123",
 }

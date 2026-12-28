@@ -48,6 +48,27 @@ def lock_iou(pred_boxes: np.ndarray, label_boxes: np.ndarray) -> float:
     return float(np.mean(ious))
 
 
+DEFAULT_IDENTITY_MATCH_IOU = 0.5
+
+
+def identity_consistency(
+    pred_boxes: np.ndarray,
+    label_boxes: np.ndarray,
+    *,
+    match_threshold: float = DEFAULT_IDENTITY_MATCH_IOU,
+) -> float:
+    """Return the share of frames whose lock box IoU meets match_threshold."""
+    pred = _boxes(pred_boxes)
+    label = _boxes(label_boxes)
+    if pred.shape != label.shape:
+        raise ValueError("pred_boxes and label_boxes must have the same shape")
+    if pred.shape[0] == 0:
+        return 0.0
+    ious = [_frame_iou(pred[t], label[t]) for t in range(pred.shape[0])]
+    matched = [iou >= match_threshold for iou in ious]
+    return float(np.mean(matched))
+
+
 def center_error(pred_boxes: np.ndarray, label_boxes: np.ndarray) -> float:
     """Return mean Euclidean error between predicted and labeled box centers."""
     pred = _boxes(pred_boxes)

@@ -12,6 +12,7 @@ from hoop_vision.qa.metrics import (
     center_error,
     crop_jitter_rms,
     id_switch_count,
+    identity_consistency,
     lock_iou,
     max_joint_jump,
     mean_confidence,
@@ -42,6 +43,7 @@ def evaluate_run(
     limits = thresholds if thresholds is not None else DEFAULT_THRESHOLDS
     metrics = {
         "lock_iou": lock_iou(pred_boxes, label_boxes),
+        "identity_consistency": identity_consistency(pred_boxes, label_boxes),
         "center_error": center_error(pred_boxes, label_boxes),
         "id_switch_count": float(id_switch_count(track_ids)),
         "crop_jitter_rms": crop_jitter_rms(crop_boxes),
