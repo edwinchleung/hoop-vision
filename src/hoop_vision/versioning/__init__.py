@@ -12,7 +12,7 @@ from pathlib import Path
 import hoop_vision
 
 SCHEMA_VERSION = 1
-PIPELINE_VERSION = "0.3.0"
+PIPELINE_VERSION = "0.4.0"
 
 
 @dataclass(frozen=True, slots=True)
