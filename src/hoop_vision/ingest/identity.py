@@ -71,7 +71,7 @@ def lock_shooter_identity(
     team_labels = _normalize_team_labels(tracked_frames, per_frame_team_labels)
     jersey_reads = _normalize_jersey_reads(tracked_frames, per_frame_jersey_reads)
 
-    seed = _select_seed(
+    seed, seed_frame = _select_seed(
         tracked_frames,
         team_labels,
         jersey_reads,
@@ -81,18 +81,17 @@ def lock_shooter_identity(
         ball_seed=ball_seed,
     )
     locked_tracker_id = seed.track_id
-    locked_team = _team_at_index(team_labels[click_frame], tracked_frames[click_frame], seed)
+    locked_team = _team_at_index(team_labels[seed_frame], tracked_frames[seed_frame], seed)
 
     boxes: list[PersonBox] = [seed.box for _ in tracked_frames]
     locked_ids: list[int] = [locked_tracker_id for _ in tracked_frames]
     uncertain: list[bool] = [False for _ in tracked_frames]
-    boxes[click_frame] = seed.box
-    locked_ids[click_frame] = locked_tracker_id
+    boxes[seed_frame] = seed.box
+    locked_ids[seed_frame] = locked_tracker_id
 
     previous = seed.box
-    for frame_index in range(click_frame + 1, len(tracked_frames)):
+    for frame_index in range(seed_frame + 1, len(tracked_frames)):
         box, track_id, frame_uncertain = _follow_identity(
-            frame_index,
             locked_tracker_id,
             locked_team,
             jersey_number,
@@ -109,9 +108,8 @@ def lock_shooter_identity(
 
     previous = seed.box
     locked_tracker_id = seed.track_id
-    for frame_index in range(click_frame - 1, -1, -1):
+    for frame_index in range(seed_frame - 1, -1, -1):
         box, track_id, frame_uncertain = _follow_identity(
-            frame_index,
             locked_tracker_id,
             locked_team,
             jersey_number,
@@ -181,21 +179,26 @@ def _select_seed(
     click_frame: int,
     jersey_number: int | None,
     ball_seed: Callable[[int], TrackedPerson] | None,
-) -> TrackedPerson:
-    frame = tracked_frames[click_frame]
+) -> tuple[TrackedPerson, int]:
     needs_cue = _needs_identity_cue(tracked_frames)
 
     chosen: TrackedPerson | None = None
+    seed_frame = click_frame
     if click_xy is not None:
-        chosen = _track_under_click(frame, click_xy)
+        chosen = _track_under_click(tracked_frames[click_frame], click_xy)
     elif jersey_number is not None:
-        chosen = _track_for_jersey(frame, jersey_reads[click_frame], jersey_number)
-        if chosen is None:
+        jersey_seed = _jersey_seed(tracked_frames, jersey_reads, jersey_number)
+        if jersey_seed is None:
             raise ValueError("jersey number did not match any visible player")
+        chosen, seed_frame = jersey_seed
     elif ball_seed is not None:
         chosen = ball_seed(click_frame)
     elif not needs_cue:
-        chosen = _largest_track(frame)
+        occupied = _first_occupied_frame(tracked_frames)
+        if occupied is None:
+            raise ValueError("detections contain no person boxes")
+        seed_frame = occupied
+        chosen = _largest_track(tracked_frames[seed_frame])
     else:
         raise ValueError("click or jersey number is required when multiple players are visible")
 
@@ -203,22 +206,25 @@ def _select_seed(
         raise ValueError("could not select an initial shooter")
 
     if click_xy is not None and jersey_number is not None:
-        jersey_track = _track_for_jersey(frame, jersey_reads[click_frame], jersey_number)
-        if jersey_track is not None and jersey_track.track_id != chosen.track_id:
+        jersey_seed = _jersey_seed(tracked_frames, jersey_reads, jersey_number)
+        if jersey_seed is not None and jersey_seed[0].track_id != chosen.track_id:
             raise IdentityConflictError(
                 "click and jersey number select different players; provide a new click or number"
             )
-        chosen_read = _read_for_track(chosen, frame, jersey_reads[click_frame])
+        chosen_read = _read_for_track(
+            chosen,
+            tracked_frames[seed_frame],
+            jersey_reads[seed_frame],
+        )
         if _conflicts_with_jersey(chosen_read, jersey_number):
             raise IdentityConflictError(
                 "jersey read conflicts with the clicked player; provide a new click or number"
             )
 
-    return chosen
+    return chosen, seed_frame
 
 
 def _follow_identity(
-    frame_index: int,
     locked_tracker_id: int,
     locked_team: int | None,
     jersey_number: int | None,
@@ -227,17 +233,13 @@ def _follow_identity(
     jersey_reads: Sequence[JerseyVote | None],
     previous_box: PersonBox,
 ) -> tuple[PersonBox, int, bool]:
-    del frame_index
     candidate = _person_with_track_id(frame_tracks, locked_tracker_id)
     if candidate is not None:
         candidate_index = frame_tracks.index(candidate)
-        if _opposite_team(team_labels[candidate_index].team_id, locked_team):
-            candidate = None
-        elif _conflicts_with_jersey(jersey_reads[candidate_index], jersey_number):
-            raise IdentityConflictError(
-                "jersey read conflicts with the locked shooter; provide a new click or number"
-            )
-        else:
+        stolen = _opposite_team(team_labels[candidate_index].team_id, locked_team) or (
+            _conflicts_with_jersey(jersey_reads[candidate_index], jersey_number)
+        )
+        if not stolen:
             return candidate.box, locked_tracker_id, False
 
     recovered = _reacquire_track(
@@ -271,8 +273,11 @@ def _reacquire_track(
 
     same_team: list[TrackedPerson] = []
     for index, person in enumerate(frame_tracks):
-        if not _opposite_team(team_labels[index].team_id, locked_team):
-            same_team.append(person)
+        if _opposite_team(team_labels[index].team_id, locked_team):
+            continue
+        if _conflicts_with_jersey(jersey_reads[index], jersey_number):
+            continue
+        same_team.append(person)
     if not same_team:
         return None
     best = max(same_team, key=lambda person: previous_box.iou(person.box))
@@ -294,6 +299,27 @@ def _track_under_click(
     if not hits:
         raise ValueError("click missed every person box")
     return min(hits, key=lambda person: person.box.area())
+
+
+def _jersey_seed(
+    tracked_frames: Sequence[Sequence[TrackedPerson]],
+    jersey_reads: Sequence[Sequence[JerseyVote | None]],
+    jersey_number: int,
+) -> tuple[TrackedPerson, int] | None:
+    for frame_index, frame in enumerate(tracked_frames):
+        match = _track_for_jersey(frame, jersey_reads[frame_index], jersey_number)
+        if match is not None:
+            return match, frame_index
+    return None
+
+
+def _first_occupied_frame(
+    tracked_frames: Sequence[Sequence[TrackedPerson]],
+) -> int | None:
+    for frame_index, frame in enumerate(tracked_frames):
+        if frame:
+            return frame_index
+    return None
 
 
 def _track_for_jersey(

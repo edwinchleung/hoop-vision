@@ -170,6 +170,87 @@ def test_single_player_without_cue() -> None:
     assert result.boxes[1] == later
 
 
+def test_follow_jersey_conflict_reacquires_matching_player() -> None:
+    """A conflicting jersey on the old track id reacquires the matching number."""
+    shooter = _box(10, 10, 40, 80)
+    other = _box(100, 10, 130, 80)
+    shooter_later = _box(12, 12, 42, 82)
+    other_later = _box(102, 12, 132, 82)
+    tracked = [
+        [_tracked(1, shooter), _tracked(2, other)],
+        [_tracked(1, other_later), _tracked(2, shooter_later)],
+    ]
+    reads = [
+        [_jersey(23, 0.9), _jersey(5, 0.9)],
+        [_jersey(5, 0.9), _jersey(23, 0.9)],
+    ]
+
+    result = lock_shooter_identity(
+        tracked,
+        click_xy=(20.0, 30.0),
+        jersey_number=23,
+        per_frame_jersey_reads=reads,
+    )
+
+    assert result.boxes[1] == shooter_later
+    assert result.locked_tracker_ids[1] == 2
+
+
+def test_same_team_reacquire_skips_conflicting_jersey() -> None:
+    """Same-team IoU cannot take a teammate with a high-confidence different number."""
+    shooter = _box(10, 10, 40, 80)
+    teammate = _box(12, 12, 42, 82)
+    tracked = [
+        [_tracked(1, shooter)],
+        [_tracked(2, teammate)],
+    ]
+    reads = [
+        [_jersey(23, 0.9)],
+        [_jersey(11, 0.9)],
+    ]
+
+    result = lock_shooter_identity(
+        tracked,
+        jersey_number=23,
+        per_frame_jersey_reads=reads,
+    )
+
+    assert result.boxes[1] == shooter
+    assert result.metadata.identity_uncertain[1] is True
+
+
+def test_jersey_only_seed_can_match_a_later_frame() -> None:
+    """Jersey-only lock can seed on the first frame where the number is read."""
+    other = _box(100, 10, 130, 80)
+    shooter_later = _box(10, 10, 40, 80)
+    tracked = [
+        [_tracked(1, other)],
+        [_tracked(2, shooter_later)],
+    ]
+    reads = [
+        [_jersey(None, 0.0)],
+        [_jersey(30, 0.9)],
+    ]
+
+    result = lock_shooter_identity(
+        tracked,
+        jersey_number=30,
+        per_frame_jersey_reads=reads,
+    )
+
+    assert result.boxes[1] == shooter_later
+
+
+def test_empty_first_frame_still_locks_single_player() -> None:
+    """A single-player clip can start with an empty detection frame."""
+    shooter = _box(10, 10, 40, 80)
+    later = _box(12, 12, 42, 82)
+    track = lock_phone_shooter([[], [shooter], [later]])
+
+    assert track.boxes[1] == shooter
+    assert track.boxes[2] == later
+
+
 def test_click_frame_follows_track_backward() -> None:
     """Frames before the click frame follow the same tracker id backward."""
     early = _box(0, 10, 30, 80)

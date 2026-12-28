@@ -5,7 +5,12 @@ from __future__ import annotations
 import numpy as np
 
 from hoop_vision.ingest.phone import PersonBox
-from hoop_vision.ingest.team_color import extract_torso_lab_mean, label_team_colors_frame
+from hoop_vision.ingest.team_color import (
+    extract_torso_lab_mean,
+    label_team_colors_clip,
+    label_team_colors_frame,
+)
+from hoop_vision.ingest.tracked import TrackedPerson
 
 
 def _box(x1: float, y1: float, x2: float, y2: float) -> PersonBox:
@@ -94,6 +99,26 @@ def test_single_player_returns_one_cluster_without_crash() -> None:
     labels = label_team_colors_frame(frame, [_box(30.0, 10.0, 90.0, 90.0)])
     assert len(labels) == 1
     assert labels[0].team_id == 0
+
+
+def test_clip_labels_stay_with_color_when_detection_order_swaps() -> None:
+    """Aligned clip labels follow torso color even if box order changes."""
+    red = (0, 0, 220)
+    blue = (220, 80, 0)
+    left = _box(10.0, 10.0, 60.0, 120.0)
+    right = _box(80.0, 10.0, 130.0, 120.0)
+    frame0 = _frame_with_torso_colors(160, 150, [(left, red), (right, blue)])
+    frame1 = _frame_with_torso_colors(160, 150, [(left, blue), (right, red)])
+    tracked = [
+        [TrackedPerson(1, left), TrackedPerson(2, right)],
+        [TrackedPerson(2, left), TrackedPerson(1, right)],
+    ]
+
+    labels = label_team_colors_clip([frame0, frame1], tracked)
+
+    assert labels[0][0].team_id == labels[1][1].team_id
+    assert labels[0][1].team_id == labels[1][0].team_id
+    assert labels[0][0].team_id != labels[0][1].team_id
 
 
 def test_extract_torso_lab_mean_inside_box() -> None:

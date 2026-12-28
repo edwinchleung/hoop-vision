@@ -93,6 +93,15 @@ def read_jersey_number(
     return read_jersey_crop(reader, crop)
 
 
+def try_load_jersey_reader(model_root: str | Path | None = None) -> JerseyReader | None:
+    """Load the local jersey model when weights exist; return None when they do not."""
+    try:
+        resolve_jersey_weights(model_root)
+    except FileNotFoundError:
+        return None
+    return load_jersey_reader(model_root)
+
+
 def _load_jersey_model(weights: Path) -> object:
     from ultralytics import YOLO
 

@@ -11,6 +11,7 @@ from scipy.cluster.vq import kmeans2
 
 from hoop_vision.ingest.crop import _clip_to_frame
 from hoop_vision.ingest.phone import PersonBox
+from hoop_vision.ingest.tracked import TrackedPerson
 
 TORSO_TOP_FRACTION = 0.15
 TORSO_BOTTOM_FRACTION = 0.60
@@ -55,6 +56,22 @@ def extract_torso_lab_mean(frame_bgr: np.ndarray, box: PersonBox) -> np.ndarray 
     return np.mean(lab.reshape(-1, 3), axis=0).astype(np.float64)
 
 
+def label_team_colors_clip(
+    frames: Sequence[np.ndarray],
+    tracked_frames: Sequence[Sequence[TrackedPerson]],
+) -> list[list[TeamColorLabel]]:
+    """Label teams on every frame with cluster ids aligned to the first two-team frame."""
+    if len(frames) != len(tracked_frames):
+        raise ValueError("frames and tracked_frames must have the same length")
+    raw_labels: list[list[TeamColorLabel]] = []
+    features: list[list[np.ndarray | None]] = []
+    for frame, tracked in zip(frames, tracked_frames, strict=True):
+        boxes = [person.box for person in tracked]
+        raw_labels.append(label_team_colors_frame(frame, boxes))
+        features.append([extract_torso_lab_mean(frame, box) for box in boxes])
+    return _align_team_labels(raw_labels, features)
+
+
 def label_team_colors_frame(
     frame_bgr: np.ndarray,
     boxes: Sequence[PersonBox],
@@ -92,6 +109,44 @@ def label_team_colors_frame(
     for feature_index, box_index in enumerate(valid_indices):
         labels[box_index] = TeamColorLabel(team_id=int(cluster_ids[feature_index]))
     return labels
+
+
+def _align_team_labels(
+    raw_labels: Sequence[Sequence[TeamColorLabel]],
+    features: Sequence[Sequence[np.ndarray | None]],
+) -> list[list[TeamColorLabel]]:
+    seed_centroids = _seed_team_centroids(raw_labels, features)
+    if seed_centroids is None:
+        return [list(frame_labels) for frame_labels in raw_labels]
+
+    aligned: list[list[TeamColorLabel]] = []
+    for frame_features in features:
+        frame_labels: list[TeamColorLabel] = []
+        for feature in frame_features:
+            if feature is None:
+                frame_labels.append(TeamColorLabel(team_id=None))
+                continue
+            distances = [float(np.linalg.norm(feature - centroid)) for centroid in seed_centroids]
+            frame_labels.append(TeamColorLabel(team_id=int(np.argmin(distances))))
+        aligned.append(frame_labels)
+    return aligned
+
+
+def _seed_team_centroids(
+    raw_labels: Sequence[Sequence[TeamColorLabel]],
+    features: Sequence[Sequence[np.ndarray | None]],
+) -> tuple[np.ndarray, np.ndarray] | None:
+    for frame_labels, frame_features in zip(raw_labels, features, strict=True):
+        buckets: dict[int, list[np.ndarray]] = {0: [], 1: []}
+        for label, feature in zip(frame_labels, frame_features, strict=True):
+            if label.team_id in buckets and feature is not None:
+                buckets[label.team_id].append(feature)
+        if buckets[0] and buckets[1]:
+            return (
+                np.mean(np.vstack(buckets[0]), axis=0),
+                np.mean(np.vstack(buckets[1]), axis=0),
+            )
+    return None
 
 
 def _clusters_are_separated(
