@@ -20,4 +20,4 @@ ENV HOSTNAME=0.0.0.0
 
 EXPOSE 8501
 
-CMD ["sh", "-c", "exec pnpm start -- -p \"${PORT:-${HOOP_PORT:-8501}}\" -H 0.0.0.0"]
+CMD ["sh", "-c", "exec pnpm exec next start --port \"${PORT:-${HOOP_PORT:-8501}}\" --hostname 0.0.0.0"]
