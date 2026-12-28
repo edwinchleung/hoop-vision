@@ -22,6 +22,15 @@ uv run playwright install chromium
 
 ## App
 
+Local dev (Next.js + FastAPI):
+
+```bash
+uv run python scripts/run_api.py
+cd web && pnpm dev
+```
+
+Streamlit Jumpshot Creator remains available until Task 7:
+
 ```bash
 uv run streamlit run src/hoop_vision/app/main.py
 ```
@@ -44,10 +53,10 @@ CPU tests:
 docker compose -f compose.test.yml run --rm test
 ```
 
-GPU app:
+GPU API + Next.js web:
 
 ```bash
 docker compose -f compose.app.yml up -d
 ```
 
-Compose reuses the existing GPU image, mounts `./src` for local iteration, and builds only when the image is missing. Run `docker compose -f compose.app.yml build` (or `up --build`) after dependency or Dockerfile changes.
+Compose runs FastAPI on the GPU (`api`) and Next.js on `HOOP_PORT` (`web`). Mounts `./src` and `./scripts` on `api` for local iteration. Rebuild `api` after GPU Dockerfile or Python dependency changes; rebuild only `web` for UI edits. Run `docker compose -f compose.app.yml build` (or `up --build`) when images are missing or stale.

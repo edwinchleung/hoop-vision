@@ -1,0 +1,23 @@
+FROM node:24-bookworm-slim
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable \
+    && corepack prepare pnpm@9.15.0 --activate
+
+COPY web/package.json web/pnpm-lock.yaml ./
+
+RUN pnpm install --frozen-lockfile
+
+COPY web/ ./
+
+RUN pnpm build
+
+ENV HOSTNAME=0.0.0.0
+
+EXPOSE 8501
+
+CMD ["sh", "-c", "exec pnpm start -- -p \"${PORT:-${HOOP_PORT:-8501}}\" -H 0.0.0.0"]

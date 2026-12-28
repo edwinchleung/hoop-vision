@@ -1,7 +1,7 @@
-# GPU app. Requires the NVIDIA Container Toolkit (`nvidia` runtime).
+# GPU API + Next.js web. Requires the NVIDIA Container Toolkit (`nvidia` runtime).
 # Docker Compose requests GPUs with driver nvidia; the engine maps that onto the nvidia runtime.
 services:
-  app:
+  api:
     build:
       context: .
       dockerfile: docker/Dockerfile.gpu
@@ -12,27 +12,13 @@ services:
       HOOP_DATA_ROOT: /data
       HOOP_MODEL_ROOT: /models
       HOOP_DEVICE: ${HOOP_DEVICE:-cuda}
-      HOOP_PORT: ${HOOP_PORT:-8501}
       HOOP_UI_FIXTURE: ${HOOP_UI_FIXTURE:-}
-    ports:
-      - "${HOOP_PORT:-8501}:${HOOP_PORT:-8501}"
     volumes:
       - ./src:/app/src
+      - ./scripts:/app/scripts
       - ./data:/data
       - ./data/models:/models
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "curl",
-          "--fail",
-          "--silent",
-          "http://127.0.0.1:${HOOP_PORT:-8501}/_stcore/health",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 60s
+    command: ["python", "scripts/run_api.py", "--host", "0.0.0.0", "--port", "8000"]
     gpus: all
     deploy:
       resources:
@@ -41,3 +27,32 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOOP_API_URL: http://api:8000
+      HOOP_PORT: ${HOOP_PORT:-8501}
+      PORT: ${HOOP_PORT:-8501}
+    ports:
+      - "${HOOP_PORT:-8501}:${HOOP_PORT:-8501}"
+    depends_on:
+      - api
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "--fail",
+          "--silent",
+          "http://127.0.0.1:${HOOP_PORT:-8501}/api/health",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s

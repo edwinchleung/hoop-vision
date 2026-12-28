@@ -12,7 +12,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HOOP_DATA_ROOT=/data \
     HOOP_MODEL_ROOT=/models \
     HOOP_DEVICE=cuda \
-    HOOP_PORT=8501 \
     PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update \
@@ -30,6 +29,6 @@ RUN uv sync --frozen --no-dev --python 3.13 \
     && uv pip uninstall onnxruntime \
     && uv pip install --extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/ "onnxruntime-gpu==1.29.0"
 
-EXPOSE 8501
+EXPOSE 8000
 
-CMD ["sh", "-c", "exec streamlit run src/hoop_vision/app/main.py --server.port=${HOOP_PORT} --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false --server.fileWatcherType=none"]
+CMD ["python", "scripts/run_api.py", "--host", "0.0.0.0", "--port", "8000"]

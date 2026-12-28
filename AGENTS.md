@@ -11,13 +11,15 @@ src/hoop_vision/
   shot/        # dip / set / release detection, kinematic features
   match/       # NBA library, Base/Upper motion match, DTW
   data/        # shot schema, catalog, loaders, export
-  app/         # Streamlit Jumpshot Creator
+  app/         # Streamlit Jumpshot Creator (retiring Task 7)
+  api/         # FastAPI HTTP API
   versioning/  # schema, pipeline, model, and run version helpers
   qa/          # visual metrics, contact sheets, PASS/FAIL reports
 scripts/       # thin CLIs — parse args and call the package only
+web/           # Next.js product UI (proxies /api/* to FastAPI)
 tests/         # unit and QA tests
 docs/          # architecture, schema, changelog
-docker/        # CPU test and GPU app images
+docker/        # CPU test, GPU API, and web images
 data/
   raw/         # source videos (gitignored)
   processed/   # per-shot record folders (gitignored arrays)
@@ -36,12 +38,14 @@ uv run pytest
 uv run ruff check
 uv run ruff format --check
 uv run python scripts/run_qa.py
+uv run python scripts/run_api.py
+cd web && pnpm dev
 uv run streamlit run src/hoop_vision/app/main.py
 docker compose -f compose.test.yml run --rm test
 docker compose -f compose.app.yml up -d
 ```
 
-Docker compose test/app and Playwright UI checks are wired. Local GPU start reuses the image and mounts `./src`; run `docker compose -f compose.app.yml build` after dependency or Dockerfile changes. CPU CI runs `uv sync`, Ruff, and pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
+Docker compose test runs CPU CI; `compose.app.yml` runs GPU FastAPI (`api`) plus Next.js (`web`) on `HOOP_PORT`. Compose health-checks `GET /api/health` on `web`. Rebuild `api` after GPU Dockerfile or Python dependency changes; rebuild `web` for UI-only edits. Mounts `./src` and `./scripts` on `api`. Streamlit stays in the repo until Task 7 but is not the compose default. Playwright UI checks still target Streamlit (Task 7). CPU CI runs `uv sync`, Ruff, and pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
 
 ## Data contracts
 

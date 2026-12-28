@@ -1,4 +1,4 @@
-# Start, stop, or show status of the local GPU Streamlit container.
+# Start, stop, or show status of the local GPU API + Next.js web compose stack.
 param(
     [Parameter(Position = 0)]
     [ValidateSet("start", "stop", "status")]
