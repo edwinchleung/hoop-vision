@@ -13,6 +13,11 @@ from hoop_vision.ingest.phone import PersonBox
 PLAYERS_WEIGHTS_NAME = "basketball-players.pt"
 BALL_WEIGHTS_NAME = "basketball-ball.pt"
 DEFAULT_MODEL_ROOT = Path("data/models")
+PLAYER_CLASS_NAMES = frozenset({"player", "person"})
+BALL_CLASS_NAMES = frozenset({"ball", "basketball"})
+PLAYER_MERGE_OVERLAP = 0.3
+PLAYER_STACK_X_OVERLAP = 0.3
+PLAYER_STACK_Y_GAP = 0.15
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,14 +83,16 @@ def detect_frame(
         PersonBox(
             x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score
         )
-        for row, score in _predict_boxes(detector.player_model, frame_bgr)
+        for row, score, class_name in _predict_boxes(detector.player_model, frame_bgr)
+        if _keep_class(detector.player_model, class_name, PLAYER_CLASS_NAMES)
     ]
     balls = [
         BallBox(x1=float(row[0]), y1=float(row[1]), x2=float(row[2]), y2=float(row[3]), score=score)
-        for row, score in _predict_boxes(detector.ball_model, frame_bgr)
+        for row, score, class_name in _predict_boxes(detector.ball_model, frame_bgr)
+        if _keep_class(detector.ball_model, class_name, BALL_CLASS_NAMES)
     ]
     ball = max(balls, key=lambda item: item.score or 0.0) if balls else None
-    return people, ball
+    return _merge_player_boxes(people), ball
 
 
 def _require_weights(path: Path) -> None:
@@ -99,7 +106,7 @@ def _load_yolo(weights: Path) -> object:
     return YOLO(str(weights.resolve()))
 
 
-def _predict_boxes(model: object, frame_bgr: np.ndarray) -> list[tuple[np.ndarray, float]]:
+def _predict_boxes(model: object, frame_bgr: np.ndarray) -> list[tuple[np.ndarray, float, str]]:
     results = model(frame_bgr, verbose=False)
     if not results:
         return []
@@ -108,11 +115,96 @@ def _predict_boxes(model: object, frame_bgr: np.ndarray) -> list[tuple[np.ndarra
         return []
     xyxy = _as_numpy(getattr(boxes, "xyxy", None))
     conf = _as_numpy(getattr(boxes, "conf", None))
+    class_ids = _as_numpy(getattr(boxes, "cls", None))
     if xyxy.size == 0:
         return []
     rows = np.asarray(xyxy, dtype=np.float64).reshape(-1, 4)
     scores = np.asarray(conf, dtype=np.float64).reshape(-1)
-    return [(rows[index], float(scores[index])) for index in range(rows.shape[0])]
+    ids = np.asarray(class_ids, dtype=np.int64).reshape(-1) if class_ids.size else np.zeros(0)
+    names = getattr(model, "names", {})
+    predicted: list[tuple[np.ndarray, float, str]] = []
+    for index in range(rows.shape[0]):
+        class_id = int(ids[index]) if index < ids.shape[0] else -1
+        predicted.append((rows[index], float(scores[index]), _class_name(names, class_id)))
+    return predicted
+
+
+def _merge_player_boxes(people: list[PersonBox]) -> list[PersonBox]:
+    """Union overlapping or stacked partial-body player boxes into one shooter box."""
+    merged = list(people)
+    changed = True
+    while changed:
+        changed = False
+        next_boxes: list[PersonBox] = []
+        used = [False] * len(merged)
+        for index, box in enumerate(merged):
+            if used[index]:
+                continue
+            current = box
+            used[index] = True
+            for other_index in range(index + 1, len(merged)):
+                if used[other_index]:
+                    continue
+                other = merged[other_index]
+                if _should_merge_players(current, other):
+                    current = _union_boxes(current, other)
+                    used[other_index] = True
+                    changed = True
+            next_boxes.append(current)
+        merged = next_boxes
+    return merged
+
+
+def _should_merge_players(first: PersonBox, second: PersonBox) -> bool:
+    inter = _intersection_area(first, second)
+    smaller = min(first.area(), second.area())
+    if smaller > 0.0 and inter / smaller >= PLAYER_MERGE_OVERLAP:
+        return True
+    x_overlap = max(0.0, min(first.x2, second.x2) - max(first.x1, second.x1))
+    min_width = min(max(0.0, first.x2 - first.x1), max(0.0, second.x2 - second.x1))
+    if min_width <= 0.0 or x_overlap / min_width < PLAYER_STACK_X_OVERLAP:
+        return False
+    gap = max(0.0, max(first.y1, second.y1) - min(first.y2, second.y2))
+    max_height = max(first.y2 - first.y1, second.y2 - second.y1)
+    return max_height > 0.0 and gap / max_height <= PLAYER_STACK_Y_GAP
+
+
+def _union_boxes(first: PersonBox, second: PersonBox) -> PersonBox:
+    scores = [score for score in (first.score, second.score) if score is not None]
+    return PersonBox(
+        x1=min(first.x1, second.x1),
+        y1=min(first.y1, second.y1),
+        x2=max(first.x2, second.x2),
+        y2=max(first.y2, second.y2),
+        score=max(scores) if scores else None,
+    )
+
+
+def _intersection_area(first: PersonBox, second: PersonBox) -> float:
+    x1 = max(first.x1, second.x1)
+    y1 = max(first.y1, second.y1)
+    x2 = min(first.x2, second.x2)
+    y2 = min(first.y2, second.y2)
+    return max(0.0, x2 - x1) * max(0.0, y2 - y1)
+
+
+def _keep_class(model: object, class_name: str, allowed: frozenset[str]) -> bool:
+    """Keep a box when its class matches, or when the model has no matching class names."""
+    names = getattr(model, "names", {})
+    model_names = {
+        str(name).strip().lower() for name in (names.values() if isinstance(names, dict) else names)
+    }
+    if not (model_names & allowed):
+        return True
+    return class_name.strip().lower() in allowed
+
+
+def _class_name(names: object, class_id: int) -> str:
+    if isinstance(names, dict):
+        return str(names.get(class_id, names.get(str(class_id), "")))
+    if isinstance(names, (list, tuple)) and 0 <= class_id < len(names):
+        return str(names[class_id])
+    return ""
 
 
 def _as_numpy(value: object) -> np.ndarray:

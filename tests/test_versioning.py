@@ -26,7 +26,7 @@ def test_collect_stamp_has_required_fields_and_versions() -> None:
     assert isinstance(stamp, VersionStamp)
     assert stamp.package_version == __version__ == package_version()
     assert stamp.schema_version == SCHEMA_VERSION == 1
-    assert stamp.pipeline_version == PIPELINE_VERSION == "0.2.0"
+    assert stamp.pipeline_version == PIPELINE_VERSION == "0.2.1"
     assert isinstance(stamp.git_sha, str) and stamp.git_sha
     assert isinstance(stamp.git_dirty, bool)
     assert isinstance(stamp.run_id, str) and stamp.run_id

@@ -250,6 +250,51 @@ def test_detect_frame_reads_person_and_ball_boxes() -> None:
     assert ball.score == pytest.approx(0.7)
 
 
+def test_detect_frame_keeps_player_and_ball_classes_only() -> None:
+    """Multi-class basketball detectors drop hoop, ref, and overlay boxes."""
+    detector = BasketballDetector(
+        player_weights=Path("players.pt"),
+        ball_weights=Path("ball.pt"),
+        player_model=_StubYolo(
+            xyxy=[[10.0, 20.0, 40.0, 80.0], [1.0, 1.0, 8.0, 8.0], [50.0, 10.0, 70.0, 40.0]],
+            conf=[0.9, 0.95, 0.88],
+            cls=[4, 0, 2],
+            names={0: "Ball", 2: "Hoop", 4: "Player"},
+        ),
+        ball_model=_StubYolo(
+            xyxy=[[12.0, 14.0, 18.0, 20.0], [30.0, 30.0, 50.0, 70.0]],
+            conf=[0.7, 0.99],
+            cls=[0, 4],
+            names={0: "Ball", 4: "Player"},
+        ),
+    )
+    people, ball = detect_frame(detector, np.zeros((100, 120, 3), dtype=np.uint8))
+    assert len(people) == 1
+    assert people[0].as_xyxy() == [10.0, 20.0, 40.0, 80.0]
+    assert ball is not None
+    assert ball.as_xyxy() == [12.0, 14.0, 18.0, 20.0]
+
+
+def test_detect_frame_merges_stacked_partial_player_boxes() -> None:
+    """Upper-body and lower-body player boxes on one shooter become one box."""
+    detector = BasketballDetector(
+        player_weights=Path("players.pt"),
+        ball_weights=Path("ball.pt"),
+        player_model=_StubYolo(
+            xyxy=[[20.0, 10.0, 80.0, 50.0], [22.0, 48.0, 78.0, 95.0]],
+            conf=[0.91, 0.84],
+            cls=[4, 4],
+            names={4: "Player"},
+        ),
+        ball_model=_StubYolo(xyxy=[], conf=[]),
+    )
+    people, ball = detect_frame(detector, np.zeros((100, 120, 3), dtype=np.uint8))
+    assert len(people) == 1
+    assert people[0].as_xyxy() == [20.0, 10.0, 80.0, 95.0]
+    assert people[0].score == pytest.approx(0.91)
+    assert ball is None
+
+
 def test_live_upload_errors_when_required_artifacts_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -341,9 +386,15 @@ def test_live_upload_locks_crops_and_stamps_models(
 
 
 class _StubBoxes:
-    def __init__(self, xyxy: list[list[float]], conf: list[float]) -> None:
+    def __init__(
+        self,
+        xyxy: list[list[float]],
+        conf: list[float],
+        cls: list[int] | None = None,
+    ) -> None:
         self.xyxy = np.asarray(xyxy, dtype=np.float32)
         self.conf = np.asarray(conf, dtype=np.float32)
+        self.cls = np.asarray(cls if cls is not None else [0] * len(xyxy), dtype=np.float32)
 
 
 class _StubResult:
@@ -352,8 +403,15 @@ class _StubResult:
 
 
 class _StubYolo:
-    def __init__(self, xyxy: list[list[float]], conf: list[float]) -> None:
-        self._result = _StubResult(_StubBoxes(xyxy, conf))
+    def __init__(
+        self,
+        xyxy: list[list[float]],
+        conf: list[float],
+        cls: list[int] | None = None,
+        names: dict[int, str] | None = None,
+    ) -> None:
+        self._result = _StubResult(_StubBoxes(xyxy, conf, cls))
+        self.names = names or {}
 
     def __call__(self, _frame: np.ndarray, verbose: bool = False) -> list[_StubResult]:
         del verbose
