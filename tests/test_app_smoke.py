@@ -355,9 +355,9 @@ def test_live_upload_locks_crops_and_stamps_models(
         return joints_3d, joints, scores
 
     monkeypatch.setattr(
-        "hoop_vision.app.pipeline.load_basketball_detector", lambda *_a, **_k: object()
+        "hoop_vision.ingest.clip_lock.load_basketball_detector", lambda *_a, **_k: object()
     )
-    monkeypatch.setattr("hoop_vision.app.pipeline.detect_frame", fake_detect)
+    monkeypatch.setattr("hoop_vision.ingest.clip_lock.detect_frame", fake_detect)
     monkeypatch.setattr("hoop_vision.app.pipeline.load_rtmw3d", lambda *_a, **_k: object())
     monkeypatch.setattr("hoop_vision.app.pipeline.estimate_crop_pose", fake_estimate)
 
@@ -505,9 +505,9 @@ def test_live_upload_passes_shooting_side_and_click(
         return analyze_shot(record, shooting_side="right")
 
     monkeypatch.setattr(
-        "hoop_vision.app.pipeline.load_basketball_detector", lambda *_a, **_k: object()
+        "hoop_vision.ingest.clip_lock.load_basketball_detector", lambda *_a, **_k: object()
     )
-    monkeypatch.setattr("hoop_vision.app.pipeline.detect_frame", fake_detect)
+    monkeypatch.setattr("hoop_vision.ingest.clip_lock.detect_frame", fake_detect)
     monkeypatch.setattr("hoop_vision.app.pipeline.load_rtmw3d", lambda *_a, **_k: object())
     monkeypatch.setattr("hoop_vision.app.pipeline.estimate_crop_pose", fake_estimate)
     monkeypatch.setattr("hoop_vision.app.pipeline.analyze_shot", wrapped_analyze)

@@ -24,16 +24,12 @@ from hoop_vision.data.schema import (
     ShotFeatures,
     ShotRecord,
 )
-from hoop_vision.ingest.broadcast import lock_broadcast_shooter
-from hoop_vision.ingest.crop import crop_shooter_boxes
+from hoop_vision.ingest.clip_lock import lock_and_crop_frames
 from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
     PLAYERS_WEIGHTS_NAME,
-    detect_frame,
-    load_basketball_detector,
     resolve_model_root,
 )
-from hoop_vision.ingest.phone import PersonBox, lock_phone_shooter
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.match.match import MatchResult, match_shot
 from hoop_vision.pose.extract import (
@@ -251,7 +247,7 @@ def _extract_upload_pose(
         temp_path.unlink(missing_ok=True)
 
     height, width = frames[0].shape[:2]
-    crop_boxes = _lock_and_crop(frames, source_type, width, height, click_xy=click_xy)
+    crop_boxes = lock_and_crop_frames(frames, source_type, width, height, click_xy=click_xy)
     model = load_rtmw3d()
 
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -273,28 +269,6 @@ def _extract_upload_pose(
         flags.append("occluded")
     labels = {"camera_view": _camera_view(keypoints_2d, scores)}
     return pose, float(fps), tuple(flags), labels
-
-
-def _lock_and_crop(
-    frames: list[np.ndarray],
-    source_type: str,
-    frame_width: int,
-    frame_height: int,
-    *,
-    click_xy: tuple[float, float] | None = None,
-) -> list[PersonBox]:
-    detector = load_basketball_detector()
-    detections = []
-    balls = []
-    for frame in frames:
-        people, ball = detect_frame(detector, frame)
-        detections.append(people)
-        balls.append(ball)
-    if source_type == "broadcast":
-        locked = lock_broadcast_shooter(detections, balls, click_xy=click_xy).boxes
-    else:
-        locked = lock_phone_shooter(detections, click_xy=click_xy).boxes
-    return crop_shooter_boxes(locked, frame_width, frame_height)
 
 
 def _camera_view(keypoints_2d: np.ndarray, scores: np.ndarray) -> str:

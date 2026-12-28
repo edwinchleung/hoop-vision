@@ -61,6 +61,22 @@ curl --fail http://127.0.0.1:${HOOP_PORT:-8501}/_stcore/health
 
 Set `HOOP_UI_FIXTURE=1` in `.env` or the shell to open the fixture UI without NBA clips or model weights. Live upload processing needs local weights under `HOOP_MODEL_ROOT` (`basketball-players.pt`, `basketball-ball.pt`, `rtmw3d-x.onnx`) and `library.json` under the data library root (`data/library/library.json` on the host, `/data/library/library.json` in the container). See `docs/models.md`.
 
+### Library builder
+
+On the host (repo root, default `HOOP_DATA_ROOT=data` in `.env`):
+
+```bash
+uv run python scripts/build_library.py
+```
+
+In the running GPU container, `HOOP_DATA_ROOT` is already `/data` (see `docker/Dockerfile.gpu` and `compose.app.yml`). Rebuild the motion library without extra path flags:
+
+```bash
+docker compose -f compose.app.yml exec app python scripts/build_library.py
+```
+
+That reads `/data/library/manifest.json`, writes `/data/library/library.json`, and catalogs clips under `/data/processed` and `/data/catalog/shots.sqlite`. Override roots with `--library-root`, `--processed-root`, or `--catalog-path` when needed.
+
 If a host has no NVIDIA runtime, the GPU compose file will not start the container with a GPU. Use a CUDA-capable machine, or wait for cloud deploy.
 
 ## Cloud

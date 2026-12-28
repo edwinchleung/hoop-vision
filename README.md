@@ -26,7 +26,15 @@ uv run playwright install chromium
 uv run streamlit run src/hoop_vision/app/main.py
 ```
 
-Set `HOOP_UI_FIXTURE=1` to open the fixture UI without NBA clips or model weights. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. See `docs/models.md` and `docs/deploy.md`.
+Set `HOOP_UI_FIXTURE=1` to open the fixture UI without NBA clips or model weights. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. Build the library from `data/library/manifest.json` with:
+
+```bash
+uv run python scripts/build_library.py
+```
+
+With the default layout, library clips live under `data/library`, processed shots under `data/processed`, and the SQLite catalog at `data/catalog/shots.sqlite`. Set `HOOP_DATA_ROOT` (for example `data` on the host) so the app and `build_library.py` use the same roots. Optional flags `--library-root`, `--processed-root`, and `--catalog-path` override that env var.
+
+See `docs/models.md` and `docs/deploy.md`.
 
 ## Docker
 

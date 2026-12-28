@@ -1,0 +1,306 @@
+"""Library manifest loading and index builds from processed clips."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from hoop_vision.data import load_shot, save_shot
+from hoop_vision.match.library import load_library
+from hoop_vision.shot import analyze_shot, write_shot_features
+
+JOINT_COUNT = 17
+FRAME_COUNT = 20
+
+
+def _write_manifest(path: Path, players: list[dict[str, str]]) -> None:
+    path.write_text(json.dumps({"players": players}, indent=2) + "\n", encoding="utf-8")
+
+
+def _jumpshot_joints() -> np.ndarray:
+    joints = np.zeros((FRAME_COUNT, JOINT_COUNT, 2), dtype=np.float32)
+    for t in range(FRAME_COUNT):
+        joints[t, 5] = (40.0, 50.0)
+        joints[t, 6] = (80.0, 50.0)
+        joints[t, 8] = (85.0, 80.0)
+        joints[t, 10] = (90.0, 95.0 - 3.0 * t)
+        joints[t, 11] = (48.0, 100.0)
+        joints[t, 12] = (72.0, 100.0)
+        joints[t, 13] = (48.0 - (8.0 if t == 4 else 0.0), 140.0 + (10.0 if t == 4 else 0.0))
+        joints[t, 14] = (72.0 + (8.0 if t == 4 else 0.0), 140.0 + (10.0 if t == 4 else 0.0))
+        joints[t, 15] = (40.0, 180.0)
+        joints[t, 16] = (80.0, 180.0)
+        if t >= 10:
+            joints[t, 10] = (90.0, 20.0)
+    joints[10, 10] = (90.0, 28.0)
+    return joints
+
+
+def _save_analyzed_clip(
+    tmp_path: Path,
+    shot_id: str,
+    player_id: str,
+    player_name: str,
+):
+    return _save_analyzed_clip_at(
+        tmp_path / "processed",
+        tmp_path / "catalog" / "shots.sqlite",
+        shot_id,
+        player_id,
+        player_name,
+    )
+
+
+def _save_analyzed_clip_at(
+    processed_root: Path,
+    catalog_path: Path,
+    shot_id: str,
+    player_id: str,
+    player_name: str,
+):
+    joints = _jumpshot_joints()
+    keypoints_3d = np.zeros((FRAME_COUNT, JOINT_COUNT, 3), dtype=np.float32)
+    keypoints_3d[:, :, :2] = joints
+    scores = np.full((FRAME_COUNT, JOINT_COUNT), 0.95, dtype=np.float32)
+    timestamps = np.arange(FRAME_COUNT, dtype=np.float32) / 30.0
+    record = save_shot(
+        shot_id,
+        keypoints_3d,
+        joints,
+        scores,
+        timestamps,
+        source_type="phone",
+        fps=30.0,
+        player_name=player_name,
+        labels={"player_id": player_id},
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+    write_shot_features(record.record_dir, analyze_shot(record))
+    return load_shot(
+        shot_id,
+        record.meta.run_id,
+        processed_root=processed_root,
+        catalog_path=catalog_path,
+    )
+
+
+def test_load_manifest_defaults_shot_id_from_clip_stem(tmp_path: Path) -> None:
+    """Manifest clips without shot_id use the clip filename stem."""
+    from hoop_vision.match.build import load_library_manifest
+
+    manifest = tmp_path / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "plos_s001",
+                "player_name": "PLOS above-head shooter",
+                "clip": "plos-s001.mp4",
+            }
+        ],
+    )
+
+    clips = load_library_manifest(manifest)
+
+    assert len(clips) == 1
+    assert clips[0].player_id == "plos_s001"
+    assert clips[0].shot_id == "plos-s001"
+    assert clips[0].source_type == "phone"
+    assert clips[0].shooting_side == "right"
+
+
+def test_load_manifest_requires_player_id(tmp_path: Path) -> None:
+    """A manifest player without player_id raises ValueError."""
+    from hoop_vision.match.build import load_library_manifest
+
+    manifest = tmp_path / "manifest.json"
+    _write_manifest(
+        manifest,
+        [{"player_name": "PLOS above-head shooter", "clip": "plos-s001.mp4"}],
+    )
+
+    with pytest.raises(ValueError, match="player_id"):
+        load_library_manifest(manifest)
+
+
+def test_build_library_writes_index_from_manifest_clips(tmp_path: Path) -> None:
+    """Builder writes one library signature per manifest player."""
+    from hoop_vision.match.build import LibraryClip, build_library
+
+    library_root = tmp_path / "library"
+    library_root.mkdir()
+    (library_root / "alpha.mp4").write_bytes(b"clip-a")
+    (library_root / "beta.mp4").write_bytes(b"clip-b")
+    manifest = library_root / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "alpha",
+                "player_name": "Alpha shooter",
+                "clip": "alpha.mp4",
+            },
+            {
+                "player_id": "beta",
+                "player_name": "Beta shooter",
+                "clip": "beta.mp4",
+            },
+        ],
+    )
+
+    def process_clip(clip: LibraryClip):
+        return _save_analyzed_clip(tmp_path, clip.shot_id, clip.player_id, clip.player_name)
+
+    index_path = build_library(
+        library_root,
+        manifest,
+        processed_root=tmp_path / "processed",
+        catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        process_clip=process_clip,
+    )
+
+    players = load_library(library_root)
+    assert index_path == library_root / "library.json"
+    assert [player.player_id for player in players] == ["alpha", "beta"]
+    assert players[0].player_name == "Alpha shooter"
+    assert players[0].base_features
+    assert players[1].upper_features
+
+
+def test_build_library_honors_hoop_data_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Builder defaults processed, catalog, and library roots from HOOP_DATA_ROOT."""
+    from hoop_vision.data.paths import (
+        resolve_builder_roots,
+        resolve_data_roots,
+        resolve_library_root,
+    )
+    from hoop_vision.match.build import LibraryClip, build_library
+
+    monkeypatch.setenv("HOOP_DATA_ROOT", str(tmp_path))
+    library_root = tmp_path / "library"
+    assert resolve_library_root() == library_root
+    assert resolve_data_roots() == (tmp_path / "processed", tmp_path / "catalog" / "shots.sqlite")
+
+    library_root.mkdir()
+    (library_root / "clip.mp4").write_bytes(b"clip")
+    manifest = library_root / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "alpha",
+                "player_name": "Alpha shooter",
+                "clip": "clip.mp4",
+            }
+        ],
+    )
+
+    captured_roots: list[tuple[Path, Path]] = []
+
+    def process_clip(clip: LibraryClip):
+        processed_root, catalog_path = resolve_builder_roots()
+        captured_roots.append((processed_root, catalog_path))
+        return _save_analyzed_clip_at(
+            processed_root,
+            catalog_path,
+            clip.shot_id,
+            clip.player_id,
+            clip.player_name,
+        )
+
+    index_path = build_library(library_root, manifest, process_clip=process_clip)
+
+    assert captured_roots == [(tmp_path / "processed", tmp_path / "catalog" / "shots.sqlite")]
+    assert index_path == library_root / "library.json"
+    assert index_path.is_file()
+    assert (tmp_path / "catalog" / "shots.sqlite").is_file()
+
+
+def test_process_library_clip_resolves_hoop_data_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """process_library_clip writes under HOOP_DATA_ROOT when roots are omitted."""
+    from hoop_vision.ingest.phone import PersonBox
+    from hoop_vision.match.build import LibraryClip, process_library_clip
+
+    monkeypatch.setenv("HOOP_DATA_ROOT", str(tmp_path))
+    video_path = tmp_path / "clip.mp4"
+    video_path.write_bytes(b"clip")
+    clip = LibraryClip(
+        player_id="alpha",
+        player_name="Alpha shooter",
+        clip="clip.mp4",
+        shot_id="clip",
+        source_type="phone",
+        shooting_side="right",
+    )
+    frame = np.zeros((120, 80, 3), dtype=np.uint8)
+    monkeypatch.setattr(
+        "hoop_vision.match.build.read_video_frames",
+        lambda _path: ([frame] * FRAME_COUNT, 30.0),
+    )
+    crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
+    monkeypatch.setattr(
+        "hoop_vision.match.build.lock_and_crop_frames",
+        lambda *_args, **_kwargs: [crop],
+    )
+    monkeypatch.setattr("hoop_vision.match.build.load_rtmw3d", lambda: object())
+    monkeypatch.setattr(
+        "hoop_vision.match.build.estimate_crop_pose",
+        lambda _model, crop: (
+            np.zeros((17, 3), dtype=np.float32),
+            np.zeros((17, 2), dtype=np.float32),
+            np.full(17, 0.95, dtype=np.float32),
+        ),
+    )
+
+    def fake_pose(_frames, _boxes, _est):
+        keypoints_3d = np.zeros((FRAME_COUNT, JOINT_COUNT, 3), dtype=np.float32)
+        keypoints_2d = _jumpshot_joints()
+        keypoints_3d[:, :, :2] = keypoints_2d
+        scores = np.full((FRAME_COUNT, JOINT_COUNT), 0.95, dtype=np.float32)
+        return keypoints_3d, keypoints_2d, scores
+
+    monkeypatch.setattr("hoop_vision.match.build.extract_pose_in_roi", fake_pose)
+    monkeypatch.setattr(
+        "hoop_vision.match.build._model_hashes",
+        lambda: {"detector": "d", "pose": "p"},
+    )
+
+    record = process_library_clip(clip, video_path)
+
+    assert record.record_dir.is_relative_to(tmp_path / "processed")
+    assert (tmp_path / "catalog" / "shots.sqlite").is_file()
+
+
+def test_build_library_missing_clip_raises(tmp_path: Path) -> None:
+    """Builder raises FileNotFoundError when a manifest clip is absent."""
+    from hoop_vision.match.build import build_library
+
+    library_root = tmp_path / "library"
+    library_root.mkdir()
+    manifest = library_root / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "alpha",
+                "player_name": "Alpha shooter",
+                "clip": "missing.mp4",
+            }
+        ],
+    )
+
+    with pytest.raises(FileNotFoundError, match="missing.mp4"):
+        build_library(
+            library_root,
+            manifest,
+            processed_root=tmp_path / "processed",
+            catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        )
