@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { cn } from "@/lib/cn";
 import { StatusSchema } from "@/lib/contracts";
@@ -22,7 +22,25 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<AppShellFrame pathname="" />}>
+      <AppShellWithPathname>{children}</AppShellWithPathname>
+    </Suspense>
+  );
+}
+
+function AppShellWithPathname({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  return <AppShellFrame pathname={pathname}>{children}</AppShellFrame>;
+}
+
+function AppShellFrame({
+  pathname,
+  children,
+}: {
+  pathname: string;
+  children?: React.ReactNode;
+}) {
   const [health, setHealth] = useState<"loading" | "ok" | "down">("loading");
   const [fixture, setFixture] = useState(false);
 

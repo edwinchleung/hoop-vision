@@ -1,7 +1,5 @@
 import { LibraryPlayerDetail } from "@/components/library-player-detail";
 
-export const instant = false;
-
 export default async function LibraryPlayerPage({
   params,
 }: {

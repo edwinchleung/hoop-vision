@@ -1,7 +1,5 @@
 import { HistoryShotDetail } from "@/components/history-shot-detail";
 
-export const instant = false;
-
 export default async function HistoryShotPage({
   params,
 }: {

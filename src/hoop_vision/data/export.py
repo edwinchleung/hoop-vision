@@ -38,6 +38,7 @@ class ShotTensors:
 
 def query_records(
     *,
+    shot_id: str | None = None,
     player_name: str | None = None,
     source_type: str | None = None,
     require_quality_flags: Sequence[str] | None = None,
@@ -52,6 +53,7 @@ def query_records(
     """Filter catalog rows by player, source, quality flags, and labels."""
     catalog = DEFAULT_CATALOG_PATH if catalog_path is None else Path(catalog_path)
     rows = list_shots(
+        shot_id=shot_id,
         player_name=player_name,
         source_type=source_type,
         catalog_path=catalog,

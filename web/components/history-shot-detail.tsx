@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { FeatureMapGrid } from "@/components/feature-map-grid";
+import { MatchCard } from "@/components/match-card";
+import { PageFrame } from "@/components/page-frame";
 import { PosePlayback } from "@/components/pose-playback";
 import {
   fetchPose,
@@ -184,12 +186,6 @@ export function HistoryShotDetail({
   );
 }
 
-function PageFrame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">{children}</div>
-  );
-}
-
 function MetaPanel({ detail }: { detail: ShotDetail }) {
   const labelText =
     Object.keys(detail.labels).length > 0
@@ -244,27 +240,5 @@ function MetaItem({
       <dt className="text-court-muted">{label}</dt>
       <dd className="font-mono text-court-cream">{value}</dd>
     </div>
-  );
-}
-
-function MatchCard({
-  title,
-  playerId,
-  distance,
-}: {
-  title: string;
-  playerId: string;
-  distance: number;
-}) {
-  return (
-    <article className="rounded-xl border border-court-line/25 bg-court-wood/60 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-court-muted">
-        {title}
-      </p>
-      <p className="mt-1 text-lg font-semibold text-court-cream">{playerId}</p>
-      <p className="mt-2 font-mono text-sm text-court-muted">
-        Distance {distance.toFixed(3)}
-      </p>
-    </article>
   );
 }

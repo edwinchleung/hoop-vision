@@ -113,22 +113,13 @@ def create_app() -> FastAPI:
     ) -> dict[str, object]:
         """List catalog rows with optional filters."""
         _processed, catalog_path = resolve_data_roots()
-        if quality_flag is not None:
-            rows = query_records(
-                player_name=player_name,
-                source_type=source_type,
-                require_quality_flags=[quality_flag],
-                catalog_path=catalog_path,
-            )
-            if shot_id is not None:
-                rows = [row for row in rows if row.shot_id == shot_id]
-        else:
-            rows = list_shots(
-                shot_id=shot_id,
-                player_name=player_name,
-                source_type=source_type,
-                catalog_path=catalog_path,
-            )
+        rows = query_records(
+            shot_id=shot_id,
+            player_name=player_name,
+            source_type=source_type,
+            require_quality_flags=[quality_flag] if quality_flag is not None else None,
+            catalog_path=catalog_path,
+        )
         return {"shots": [catalog_row_payload(row) for row in rows]}
 
     @app.get("/shots/{shot_id}/{run_id}")

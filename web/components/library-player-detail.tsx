@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { FeatureMapGrid } from "@/components/feature-map-grid";
+import { PageFrame } from "@/components/page-frame";
 import { fetchLibraryPlayer } from "@/lib/client-api";
 
 export function LibraryPlayerDetail({ playerId }: { playerId: string }) {
@@ -100,11 +101,5 @@ export function LibraryPlayerDetail({ playerId }: { playerId: string }) {
         />
       </div>
     </PageFrame>
-  );
-}
-
-function PageFrame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">{children}</div>
   );
 }
