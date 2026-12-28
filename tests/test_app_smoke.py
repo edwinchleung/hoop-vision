@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from streamlit.testing.v1 import AppTest
 
 from hoop_vision.app.pipeline import (
     fixture_match_pose_arrays,
@@ -28,8 +27,6 @@ from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.match.match import CoachingDeltas, MatchResult
 from hoop_vision.shot.features import analyze_shot
 from hoop_vision.versioning import file_sha256
-
-APP_PATH = Path(__file__).resolve().parents[1] / "src" / "hoop_vision" / "app" / "main.py"
 
 
 def _match(
@@ -194,38 +191,6 @@ def test_process_upload_returns_fixture_match_and_playback(
     assert result.user_frames.shape[0] > 0
     assert not result.match_pose_placeholder
     assert not np.array_equal(result.user_frames, result.match_frames)
-
-
-def test_fixture_app_shows_required_ui_regions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fixture mode renders title, upload, composite, notes, playback, and warning."""
-    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10)
-    app.run()
-    assert not app.exception
-
-    texts = " ".join(
-        [
-            *(item.value for item in app.title),
-            *(item.value for item in app.header),
-            *(item.value for item in app.subheader),
-            *(item.value for item in app.markdown),
-            *(item.value for item in app.caption),
-            *(item.value for item in app.warning),
-            *(item.value for item in app.info),
-            *(item.label for item in app.radio),
-        ]
-    ).lower()
-    assert "hoopvision" in texts or "jumpshot creator" in texts
-    assert app.get("file_uploader")
-    assert "curry" in texts
-    assert "booker" in texts
-    assert "base" in texts
-    assert "upper" in texts
-    assert "coaching" in texts
-    assert "unscorable" in texts
-    assert "source type" in texts
-    assert "shooting side" in texts
-    assert app.get("slider") or "playback" in texts
 
 
 def test_detect_frame_reads_person_and_ball_boxes() -> None:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 — Unreleased
+
+Pipeline version `0.3.0`. Next.js product UI (Creator, History, Library, Settings) proxies to FastAPI. Fixture and live upload flows share the HTTP API; dual pose playback uses fixture or library match skeletons. Docker compose splits GPU FastAPI (`api`) and Next.js (`web`). Playwright UI goldens and Vitest unit tests live under `web/`; Streamlit Jumpshot Creator is retired.
+
 ## 0.2.2 — Unreleased
 
 Pipeline version `0.2.2`. Library builder honors `HOOP_DATA_ROOT` for library, processed, and catalog paths. Clip pose and detector weight hashes live in shared helpers. Library builds load the player detector and RTMW3D-X once per run, reuse them for every manifest clip, and skip ball inference on phone clips. Docker images no longer copy nested weight trees; dependency layers cache before source copy; local GPU `start` does not always rebuild the image.

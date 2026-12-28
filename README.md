@@ -2,7 +2,7 @@
 
 NBA 2K-inspired 3D shooting form analyzer and composite matching system.
 
-Upload a phone or broadcast jumpshot in the Streamlit Jumpshot Creator. The pipeline locks the shooter, crops the ROI, extracts RTMW3D-X pose, detects dip / set / release, and matches Base and Upper Release independently against the NBA motion library.
+Upload a phone or broadcast jumpshot in the Next.js Jumpshot Creator. The pipeline locks the shooter, crops the ROI, extracts RTMW3D-X pose, detects dip / set / release, and matches Base and Upper Release independently against the NBA motion library.
 
 ## Development
 
@@ -14,12 +14,6 @@ uv run ruff format --check
 uv run python scripts/run_qa.py
 ```
 
-Playwright UI checks run with pytest after Chromium is installed:
-
-```bash
-uv run playwright install chromium
-```
-
 ## App
 
 Local dev (Next.js + FastAPI):
@@ -29,10 +23,12 @@ uv run python scripts/run_api.py
 cd web && pnpm dev
 ```
 
-Streamlit Jumpshot Creator remains available until Task 7:
+Next.js Playwright checks (fixture Creator, History, Library):
 
 ```bash
-uv run streamlit run src/hoop_vision/app/main.py
+cd web
+pnpm exec playwright install chromium
+pnpm exec playwright test
 ```
 
 Set `HOOP_UI_FIXTURE=1` to open the fixture UI without NBA clips or model weights. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. Build the library from `data/library/manifest.json` with:

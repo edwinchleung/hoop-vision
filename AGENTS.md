@@ -11,7 +11,7 @@ src/hoop_vision/
   shot/        # dip / set / release detection, kinematic features
   match/       # NBA library, Base/Upper motion match, DTW
   data/        # shot schema, catalog, loaders, export
-  app/         # Streamlit Jumpshot Creator (retiring Task 7)
+  app/         # Jumpshot Creator pipeline and view helpers (UI in web/)
   api/         # FastAPI HTTP API
   versioning/  # schema, pipeline, model, and run version helpers
   qa/          # visual metrics, contact sheets, PASS/FAIL reports
@@ -40,12 +40,12 @@ uv run ruff format --check
 uv run python scripts/run_qa.py
 uv run python scripts/run_api.py
 cd web && pnpm dev
-uv run streamlit run src/hoop_vision/app/main.py
+cd web && pnpm exec playwright test
 docker compose -f compose.test.yml run --rm test
 docker compose -f compose.app.yml up -d
 ```
 
-Docker compose test runs CPU CI; `compose.app.yml` runs GPU FastAPI (`api`) plus Next.js (`web`) on `HOOP_PORT`. Compose health-checks `GET /api/health` on `web`. Rebuild `api` after GPU Dockerfile or Python dependency changes; rebuild `web` for UI-only edits. Mounts `./src` and `./scripts` on `api`. Streamlit stays in the repo until Task 7 but is not the compose default. Playwright UI checks still target Streamlit (Task 7). CPU CI runs `uv sync`, Ruff, and pytest on every PR. GPU pose eval writes an agent-readable QA report locally.
+Docker compose test runs CPU CI; `compose.app.yml` runs GPU FastAPI (`api`) plus Next.js (`web`) on `HOOP_PORT`. Compose health-checks `GET /api/health` on `web`. Rebuild `api` after GPU Dockerfile or Python dependency changes; rebuild `web` for UI-only edits. Mounts `./src` and `./scripts` on `api`. CPU CI runs `uv sync`, Ruff, and pytest; a separate job runs Vitest and Playwright under `web/`. GPU pose eval writes an agent-readable QA report locally.
 
 ## Data contracts
 

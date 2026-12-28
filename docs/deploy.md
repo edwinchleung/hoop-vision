@@ -23,19 +23,13 @@ That builds the CPU image and runs Ruff plus pytest.
 
 ## GPU API image
 
-`docker/Dockerfile.gpu` uses an NVIDIA CUDA 12.9 cuDNN runtime base, installs runtime project dependencies with `uv sync --frozen --no-dev` (including Streamlit until Task 7), then replaces CPU `onnxruntime` with CUDA 12 `onnxruntime-gpu` so `HOOP_DEVICE=cuda` can run pose on the GPU. CPU CI stays on the lockfile CPU runtime. The image default command starts FastAPI:
+`docker/Dockerfile.gpu` uses an NVIDIA CUDA 12.9 cuDNN runtime base, installs runtime project dependencies with `uv sync --frozen --no-dev`, then replaces CPU `onnxruntime` with CUDA 12 `onnxruntime-gpu` so `HOOP_DEVICE=cuda` can run pose on the GPU. CPU CI stays on the lockfile CPU runtime. The image default command starts FastAPI:
 
 ```text
 python scripts/run_api.py --host 0.0.0.0 --port 8000
 ```
 
 The API binds `0.0.0.0:8000` inside the container. Port `8000` is **not** published to the host. Playwright is not installed in the GPU image. OpenCV runtime libraries (`libxcb1`, `libgl1`, `libglib2.0-0`) stay in the image.
-
-Streamlit remains in the repo until Task 7. Run it manually when needed:
-
-```bash
-uv run streamlit run src/hoop_vision/app/main.py
-```
 
 ## Web image
 

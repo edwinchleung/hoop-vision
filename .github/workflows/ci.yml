@@ -20,9 +20,6 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      - name: Install Playwright Chromium
-        run: uv run playwright install --with-deps chromium
-
       - name: Ruff lint
         run: uv run ruff check .
 
@@ -31,3 +28,52 @@ jobs:
 
       - name: Pytest
         run: uv run pytest
+
+  web-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Vitest
+        working-directory: web
+        run: pnpm test
+
+      - name: Typecheck
+        working-directory: web
+        run: pnpm exec tsc --noEmit
+
+      - name: ESLint
+        working-directory: web
+        run: pnpm lint
+
+      - name: Next.js build
+        working-directory: web
+        run: pnpm build
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Playwright e2e
+        working-directory: web
+        run: pnpm exec playwright test

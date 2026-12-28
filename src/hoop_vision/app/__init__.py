@@ -1,4 +1,4 @@
-"""Streamlit Jumpshot Creator."""
+"""Jumpshot Creator view helpers and upload pipeline (UI lives in Next.js)."""
 
 from hoop_vision.app.pipeline import (
     UploadResult,
