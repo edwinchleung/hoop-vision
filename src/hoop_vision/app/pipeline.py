@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tempfile
 from collections.abc import Callable
@@ -17,6 +16,7 @@ from hoop_vision.app.view import (
     overlay_frames,
     placeholder_match_frames,
 )
+from hoop_vision.data.paths import resolve_library_root
 from hoop_vision.data.records import save_shot
 from hoop_vision.data.schema import (
     DEFAULT_CATALOG_PATH,
@@ -24,28 +24,18 @@ from hoop_vision.data.schema import (
     ShotFeatures,
     ShotRecord,
 )
-from hoop_vision.ingest.clip_lock import lock_and_crop_frames
 from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
     PLAYERS_WEIGHTS_NAME,
+    model_weight_hashes,
     resolve_model_root,
 )
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.match.match import MatchResult, match_shot
-from hoop_vision.pose.extract import (
-    POSE_MODEL_ID,
-    estimate_crop_pose,
-    extract_pose_in_roi,
-    load_rtmw3d,
-    pose_quality_flags,
-    pose_weights_path,
-    read_video_frames,
-)
-from hoop_vision.pose.smooth import smooth_joints
-from hoop_vision.qa.metrics import pose_coverage
+from hoop_vision.pose.clip import extract_clip_pose
+from hoop_vision.pose.extract import POSE_MODEL_ID, pose_weights_path
 from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS
 from hoop_vision.shot.features import analyze_shot, write_shot_features
-from hoop_vision.versioning import file_sha256
 
 FIXTURE_FRAME_COUNT = 8
 FIXTURE_FPS = 30.0
@@ -140,7 +130,7 @@ def process_upload(
     )
     if match is None:
         features = analyze_shot(record, shooting_side=shooting_side)
-        library = load_library(_library_root())
+        library = load_library(resolve_library_root())
         match = match_shot(features.base_features, features.upper_features, library)
         write_shot_features(
             record.record_dir,
@@ -180,22 +170,6 @@ def process_upload(
     )
 
 
-def resolve_data_roots() -> tuple[Path, Path]:
-    """Return processed and catalog paths from HOOP_DATA_ROOT or package defaults."""
-    data_root = os.environ.get("HOOP_DATA_ROOT", "").strip()
-    if not data_root:
-        return DEFAULT_PROCESSED_ROOT, DEFAULT_CATALOG_PATH
-    root = Path(data_root)
-    return root / "processed", root / "catalog" / "shots.sqlite"
-
-
-def _library_root() -> Path:
-    data_root = os.environ.get("HOOP_DATA_ROOT", "").strip()
-    if data_root:
-        return Path(data_root) / "library"
-    return Path("data/library")
-
-
 def _require_live_artifacts() -> None:
     root = resolve_model_root()
     for name in (PLAYERS_WEIGHTS_NAME, BALL_WEIGHTS_NAME):
@@ -205,29 +179,16 @@ def _require_live_artifacts() -> None:
     pose_path = pose_weights_path()
     if not pose_path.is_file():
         raise FileNotFoundError(f"missing RTMW3D-X weights: {pose_path}")
-    library_index = _library_root() / LIBRARY_INDEX_NAME
+    library_index = resolve_library_root() / LIBRARY_INDEX_NAME
     if not library_index.is_file():
         raise FileNotFoundError(f"missing library.json: {library_index}")
 
 
 def _live_model_stamps() -> tuple[dict[str, str], dict[str, str]]:
-    model_root = resolve_model_root()
-    pose_weights = pose_weights_path()
     return (
         {"detector": LIVE_DETECTOR_ID, "pose": POSE_MODEL_ID},
-        {
-            "detector": _detector_weights_hash(model_root),
-            "pose": file_sha256(pose_weights),
-        },
+        model_weight_hashes(),
     )
-
-
-def _detector_weights_hash(model_root: Path) -> str:
-    """Return a SHA-256 stamp covering player and ball detector weights."""
-    digest = hashlib.sha256()
-    digest.update(file_sha256(model_root / PLAYERS_WEIGHTS_NAME).encode("ascii"))
-    digest.update(file_sha256(model_root / BALL_WEIGHTS_NAME).encode("ascii"))
-    return digest.hexdigest()
 
 
 def _extract_upload_pose(
@@ -242,33 +203,15 @@ def _extract_upload_pose(
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        frames, fps = read_video_frames(temp_path)
+        pose, fps, quality_flags = extract_clip_pose(
+            temp_path,
+            source_type,
+            click_xy=click_xy,
+        )
     finally:
         temp_path.unlink(missing_ok=True)
-
-    height, width = frames[0].shape[:2]
-    crop_boxes = lock_and_crop_frames(frames, source_type, width, height, click_xy=click_xy)
-    model = load_rtmw3d()
-
-    def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        return estimate_crop_pose(model, crop_bgr)
-
-    keypoints_3d, keypoints_2d, scores = extract_pose_in_roi(frames, crop_boxes, estimator)
-    timestamps = np.arange(len(frames), dtype=np.float32) / float(fps)
-    pose = {
-        "keypoints_3d": np.asarray(keypoints_3d, dtype=np.float32),
-        "keypoints_2d": np.asarray(keypoints_2d, dtype=np.float32),
-        "scores": np.asarray(scores, dtype=np.float32),
-        "timestamps": timestamps,
-        "keypoints_3d_smooth": smooth_joints(keypoints_3d),
-        "keypoints_2d_smooth": smooth_joints(keypoints_2d),
-    }
-    flags = list(pose_quality_flags(scores, crop_boxes, width, height))
-    coverage = pose_coverage(scores, DEFAULT_THRESHOLDS.min_joint_score)
-    if coverage < DEFAULT_THRESHOLDS.min_pose_coverage:
-        flags.append("occluded")
-    labels = {"camera_view": _camera_view(keypoints_2d, scores)}
-    return pose, float(fps), tuple(flags), labels
+    labels = {"camera_view": _camera_view(pose["keypoints_2d"], pose["scores"])}
+    return pose, fps, quality_flags, labels
 
 
 def _camera_view(keypoints_2d: np.ndarray, scores: np.ndarray) -> str:

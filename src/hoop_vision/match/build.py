@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-
-import numpy as np
 
 from hoop_vision.data.paths import resolve_builder_roots
 from hoop_vision.data.records import load_shot, save_shot
@@ -17,27 +14,11 @@ from hoop_vision.data.schema import (
     ShotRecord,
     parse_source_type,
 )
-from hoop_vision.ingest.clip_lock import lock_and_crop_frames
-from hoop_vision.ingest.detect import (
-    BALL_WEIGHTS_NAME,
-    PLAYERS_WEIGHTS_NAME,
-    resolve_model_root,
-)
+from hoop_vision.ingest.detect import model_weight_hashes
 from hoop_vision.match.library import build_library_from_records
-from hoop_vision.pose.extract import (
-    POSE_MODEL_ID,
-    estimate_crop_pose,
-    extract_pose_in_roi,
-    load_rtmw3d,
-    pose_quality_flags,
-    pose_weights_path,
-    read_video_frames,
-)
-from hoop_vision.pose.smooth import smooth_joints
-from hoop_vision.qa.metrics import pose_coverage
-from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS
+from hoop_vision.pose.clip import extract_clip_pose
+from hoop_vision.pose.extract import POSE_MODEL_ID
 from hoop_vision.shot.features import analyze_shot, write_shot_features
-from hoop_vision.versioning import file_sha256
 
 LIBRARY_DETECTOR_ID = "basketball-players"
 ProcessClip = Callable[["LibraryClip"], ShotRecord]
@@ -107,35 +88,22 @@ def process_library_clip(
         processed_root=processed_root,
         catalog_path=catalog_path,
     )
-    frames, fps = read_video_frames(video_path)
-    height, width = frames[0].shape[:2]
-    crop_boxes = lock_and_crop_frames(frames, clip.source_type, width, height)
-    model = load_rtmw3d()
-
-    def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        return estimate_crop_pose(model, crop_bgr)
-
-    keypoints_3d, keypoints_2d, scores = extract_pose_in_roi(frames, crop_boxes, estimator)
-    timestamps = np.arange(len(frames), dtype=np.float32) / float(fps)
-    flags = list(pose_quality_flags(scores, crop_boxes, width, height))
-    coverage = pose_coverage(scores, DEFAULT_THRESHOLDS.min_joint_score)
-    if coverage < DEFAULT_THRESHOLDS.min_pose_coverage:
-        flags.append("occluded")
+    pose, fps, flags = extract_clip_pose(video_path, clip.source_type)
     record = save_shot(
         clip.shot_id,
-        keypoints_3d,
-        keypoints_2d,
-        scores,
-        timestamps,
+        pose["keypoints_3d"],
+        pose["keypoints_2d"],
+        pose["scores"],
+        pose["timestamps"],
         source_type=clip.source_type,
-        fps=float(fps),
+        fps=fps,
         player_name=clip.player_name,
-        quality_flags=flags,
+        quality_flags=list(flags),
         labels={"player_id": clip.player_id},
         model_ids={"detector": LIBRARY_DETECTOR_ID, "pose": POSE_MODEL_ID},
-        model_hashes=_model_hashes(),
-        keypoints_3d_smooth=smooth_joints(keypoints_3d),
-        keypoints_2d_smooth=smooth_joints(keypoints_2d),
+        model_hashes=model_weight_hashes(),
+        keypoints_3d_smooth=pose["keypoints_3d_smooth"],
+        keypoints_2d_smooth=pose["keypoints_2d_smooth"],
         processed_root=processed_dir,
         catalog_path=catalog_file,
     )
@@ -202,14 +170,3 @@ def _clip_from_mapping(payload: object) -> LibraryClip:
         source_type=source_type,
         shooting_side=shooting_side,
     )
-
-
-def _model_hashes() -> dict[str, str]:
-    model_root = resolve_model_root()
-    digest = hashlib.sha256()
-    digest.update(file_sha256(model_root / PLAYERS_WEIGHTS_NAME).encode("ascii"))
-    digest.update(file_sha256(model_root / BALL_WEIGHTS_NAME).encode("ascii"))
-    return {
-        "detector": digest.hexdigest(),
-        "pose": file_sha256(pose_weights_path()),
-    }

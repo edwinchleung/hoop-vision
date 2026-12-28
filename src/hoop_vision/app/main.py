@@ -11,7 +11,6 @@ from hoop_vision.app.pipeline import (
     fixture_mode,
     fixture_pose_arrays,
     process_upload,
-    resolve_data_roots,
 )
 from hoop_vision.app.view import (
     PLACEHOLDER_MATCH_CAPTION,
@@ -21,6 +20,7 @@ from hoop_vision.app.view import (
     fixture_match_result,
     quality_warning,
 )
+from hoop_vision.data.paths import resolve_data_roots
 from hoop_vision.match.match import MatchResult
 
 LOCK_CLICK_HINTS = ("click is required", "auto lock is unsure", "click missed")

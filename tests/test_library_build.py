@@ -242,18 +242,18 @@ def test_process_library_clip_resolves_hoop_data_root(
     )
     frame = np.zeros((120, 80, 3), dtype=np.uint8)
     monkeypatch.setattr(
-        "hoop_vision.match.build.read_video_frames",
+        "hoop_vision.pose.clip.read_video_frames",
         lambda _path: ([frame] * FRAME_COUNT, 30.0),
     )
     crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
     monkeypatch.setattr(
-        "hoop_vision.match.build.lock_and_crop_frames",
-        lambda *_args, **_kwargs: [crop],
+        "hoop_vision.pose.clip.lock_and_crop_frames",
+        lambda *_args, **_kwargs: [crop] * FRAME_COUNT,
     )
-    monkeypatch.setattr("hoop_vision.match.build.load_rtmw3d", lambda: object())
+    monkeypatch.setattr("hoop_vision.pose.clip.load_rtmw3d", lambda: object())
     monkeypatch.setattr(
-        "hoop_vision.match.build.estimate_crop_pose",
-        lambda _model, crop: (
+        "hoop_vision.pose.clip.estimate_crop_pose",
+        lambda _model, _crop: (
             np.zeros((17, 3), dtype=np.float32),
             np.zeros((17, 2), dtype=np.float32),
             np.full(17, 0.95, dtype=np.float32),
@@ -267,10 +267,10 @@ def test_process_library_clip_resolves_hoop_data_root(
         scores = np.full((FRAME_COUNT, JOINT_COUNT), 0.95, dtype=np.float32)
         return keypoints_3d, keypoints_2d, scores
 
-    monkeypatch.setattr("hoop_vision.match.build.extract_pose_in_roi", fake_pose)
+    monkeypatch.setattr("hoop_vision.pose.clip.extract_pose_in_roi", fake_pose)
     monkeypatch.setattr(
-        "hoop_vision.match.build._model_hashes",
-        lambda: {"detector": "d", "pose": "p"},
+        "hoop_vision.ingest.detect.model_weight_hashes",
+        lambda *_args, **_kwargs: {"detector": "d", "pose": "p"},
     )
 
     record = process_library_clip(clip, video_path)

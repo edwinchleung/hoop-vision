@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from hoop_vision.ingest.phone import PersonBox
+from hoop_vision.versioning import file_sha256
 
 PLAYERS_WEIGHTS_NAME = "basketball-players.pt"
 BALL_WEIGHTS_NAME = "basketball-ball.pt"
@@ -57,6 +59,25 @@ def resolve_model_root(model_root: str | Path | None = None) -> Path:
     if env_root:
         return Path(env_root)
     return DEFAULT_MODEL_ROOT
+
+
+def detector_weights_hash(model_root: str | Path | None = None) -> str:
+    """Return a SHA-256 stamp covering player and ball detector weights."""
+    root = resolve_model_root(model_root)
+    digest = hashlib.sha256()
+    digest.update(file_sha256(root / PLAYERS_WEIGHTS_NAME).encode("ascii"))
+    digest.update(file_sha256(root / BALL_WEIGHTS_NAME).encode("ascii"))
+    return digest.hexdigest()
+
+
+def model_weight_hashes(model_root: str | Path | None = None) -> dict[str, str]:
+    """Return detector and pose weight hashes for provenance stamps."""
+    from hoop_vision.pose.extract import pose_weights_path
+
+    return {
+        "detector": detector_weights_hash(model_root),
+        "pose": file_sha256(pose_weights_path()),
+    }
 
 
 def load_basketball_detector(model_root: str | Path | None = None) -> BasketballDetector:
