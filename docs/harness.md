@@ -58,7 +58,7 @@ Host `scripts/run_api.py` reads process environment only. It does not load `.env
 | `8000` | Local FastAPI (`scripts/run_api.py`) |
 | `8501` | Compose web (`HOOP_PORT` default) |
 
-Compose does not publish API port `8000` to the host. After changing `HOOP_UI_FIXTURE` or `HOOP_DEVICE` in `.env`, recreate the stack (`docker compose -f compose.app.yml up -d --force-recreate`) so containers pick up the new values.
+Compose does not publish API port `8000` to the host. After changing `HOOP_UI_FIXTURE` or `HOOP_DEVICE` in `.env`, recreate the stack (`.\scripts\deploy_local.ps1 recreate`) so containers pick up the new values.
 
 ## Playwright and goldens
 
@@ -79,7 +79,7 @@ The browser talks only to Next `/api/*`. Route handlers proxy to FastAPI (`HOOP_
 The host shell is PowerShell. Prefer the Python CLIs above over bash-only scripts.
 
 - Copy env: `Copy-Item .env.example .env`
-- Compose helper: `.\scripts\deploy_local.ps1 start` / `status` / `stop`
+- Compose helper: `.\scripts\deploy_local.ps1 start` / `status` / `stop` / `recreate`
 - Do not use bash HEREDOC. For `git commit`, write the message to a temp file and `git commit -F`, or assign a here-string to a variable.
 - Do not change git config from the agent.
 

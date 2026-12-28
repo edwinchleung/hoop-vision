@@ -4,6 +4,8 @@
 
 Pipeline version `0.4.0`. Light analysis workspace redesign: tokenized neutrals, one orange accent, and shared UI primitives. Creator results lead with dual playback and full-width canvases. History, Library, and Settings are restyled for the same light workspace.
 
+Agent harness adds doctor, one-command verify, optional local live eval, and never-commit guards. Package version and `PIPELINE_VERSION` are separate stamps; this harness work does not bump either.
+
 ## 0.3.0 — Unreleased
 
 Pipeline version `0.3.0`. Next.js product UI (Creator, History, Library, Settings) proxies to FastAPI. Fixture and live upload flows share the HTTP API; dual pose playback uses fixture or library match skeletons aligned to the user timeline. History shows stored Base/Upper match ids; upload jobs report lock/pose/match stages; Creator scrubbers mark dip/set/release when phases are available. Docker compose splits GPU FastAPI (`api`) and Next.js (`web`). Playwright UI goldens and Vitest unit tests live under `web/`; Streamlit Jumpshot Creator is retired.

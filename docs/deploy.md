@@ -46,7 +46,7 @@ Compose health-checks the **`web`** service at `http://127.0.0.1:${HOOP_PORT}/ap
 
 GPU access needs the NVIDIA Container Toolkit and the Docker `nvidia` runtime. Compose requests the GPU with `driver: nvidia` (and `gpus: all`).
 
-### Start, stop, status
+### Start, stop, status, recreate
 
 From the repo root in PowerShell:
 
@@ -54,10 +54,11 @@ From the repo root in PowerShell:
 Copy-Item .env.example .env
 .\scripts\deploy_local.ps1 start
 .\scripts\deploy_local.ps1 status
+.\scripts\deploy_local.ps1 recreate
 .\scripts\deploy_local.ps1 stop
 ```
 
-`start` brings up `api` and `web`, mounts `./src` and `./scripts` on `api` for local edits, and runs in the background. After changing `HOOP_UI_FIXTURE` or `HOOP_DEVICE` in `.env`, recreate so containers pick up the new values. Rebuild after dependency or Dockerfile changes with `docker compose -f compose.app.yml build` (or `up --build`). UI-only edits need `docker compose -f compose.app.yml build web`. Equivalent Compose commands:
+`start` brings up `api` and `web`, mounts `./src` and `./scripts` on `api` for local edits, and runs in the background. After changing `HOOP_UI_FIXTURE` or `HOOP_DEVICE` in `.env`, run `.\scripts\deploy_local.ps1 recreate` so containers pick up the new values. Rebuild after dependency or Dockerfile changes with `docker compose -f compose.app.yml build` (or `up --build`). UI-only edits need `docker compose -f compose.app.yml build web`. Equivalent Compose commands:
 
 ```bash
 docker compose -f compose.app.yml up -d
