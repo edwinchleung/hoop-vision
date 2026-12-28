@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+:root {
+  --court-floor: #0f0c09;
+  --court-wood: #1c150f;
+  --court-line: #c4782a;
+  --court-cream: #f5f0e6;
+  --court-muted: #9a8b78;
+  --court-accent: #e85d04;
+}
+
+@theme inline {
+  --color-court-floor: var(--court-floor);
+  --color-court-wood: var(--court-wood);
+  --color-court-line: var(--court-line);
+  --color-court-cream: var(--court-cream);
+  --color-court-muted: var(--court-muted);
+  --color-court-accent: var(--court-accent);
+  --font-sans: var(--font-dm-sans);
+  --font-mono: var(--font-jetbrains-mono);
+}
+
+body {
+  background-color: var(--court-floor);
+  background-image: radial-gradient(
+    ellipse 120% 80% at 50% -20%,
+    color-mix(in oklab, var(--court-line) 18%, transparent),
+    transparent
+  );
+  color: var(--court-cream);
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+}
