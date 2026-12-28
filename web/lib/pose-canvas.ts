@@ -50,14 +50,6 @@ export function fitKeypointsToCanvas(
   if (!Number.isFinite(minX)) {
     return keypoints;
   }
-  if (
-    minX >= 0 &&
-    minY >= 0 &&
-    maxX < canvasSize &&
-    maxY < canvasSize
-  ) {
-    return keypoints;
-  }
   const span = Math.max(maxX - minX, maxY - minY, 1);
   const scale = (canvasSize - 2 * margin) / span;
   return keypoints.map((frame) =>
@@ -98,8 +90,9 @@ export function drawPoseFrame(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, size, size);
 
+  const strokeScale = Math.max(1, size / 280);
   ctx.strokeStyle = "#C2410C";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2 * strokeScale;
   for (const [start, end] of COCO17_EDGES) {
     if ((scores[start] ?? 0) < minScore || (scores[end] ?? 0) < minScore) {
       continue;
@@ -122,7 +115,7 @@ export function drawPoseFrame(
     }
     const [x, y] = joints[index];
     ctx.beginPath();
-    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.arc(x, y, 3 * strokeScale, 0, Math.PI * 2);
     ctx.fill();
   }
 }
