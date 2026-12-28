@@ -54,6 +54,13 @@ def build_library_from_records(
         _player_from_grouped_records(player_id, player_records)
         for player_id, player_records in grouped.items()
     ]
+    return write_library_players(root, players)
+
+
+def write_library_players(library_root: Path, players: Sequence[LibraryPlayer]) -> Path:
+    """Atomically write library.json from canonical player signatures."""
+    root = Path(library_root)
+    root.mkdir(parents=True, exist_ok=True)
     index_path = root / LIBRARY_INDEX_NAME
     payload = {
         "players": [

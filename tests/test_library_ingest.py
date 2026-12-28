@@ -208,10 +208,10 @@ def test_ingest_skips_accepted_clip_on_second_run(tmp_path: Path) -> None:
 
     assert first.accepted == 1
     assert first.skipped == 0
-    assert process_clip.calls == ["catch-and-shoot"]
+    assert process_clip.calls == ["curry-catch-and-shoot"]
     assert second.accepted == 0
     assert second.skipped == 1
-    assert process_clip.calls == ["catch-and-shoot"]
+    assert process_clip.calls == ["curry-catch-and-shoot"]
     assert second.library_index_path == roots["library_root"] / "library.json"
     assert load_library(roots["library_root"])[0].player_id == "curry"
 
@@ -277,7 +277,12 @@ def test_ingest_deleted_accepted_record_does_not_abort(tmp_path: Path) -> None:
     payload = json.loads(second.report_path.read_text(encoding="utf-8"))
     assert payload["skipped"] == 1
     assert payload["accepted"] == 0
-    assert {item["clip_stem"] for item in payload["clips"]} == {"kept"}
+    assert payload["failed"] == 1
+    stems = {item["clip_stem"]: item for item in payload["clips"]}
+    assert set(stems) == {"kept", "gone"}
+    assert stems["kept"]["status"] == "skipped"
+    assert stems["gone"]["status"] == "failed"
+    assert stems["gone"]["reason"]
 
 
 def test_ingest_reprocesses_accepted_clip_when_record_missing(tmp_path: Path) -> None:
@@ -298,7 +303,7 @@ def test_ingest_reprocesses_accepted_clip_when_record_missing(tmp_path: Path) ->
 
     second = ingest_inbox(process_clip=process_clip, **roots)
 
-    assert process_clip.calls == ["catch-and-shoot", "catch-and-shoot"]
+    assert process_clip.calls == ["curry-catch-and-shoot", "curry-catch-and-shoot"]
     assert second.accepted == 1
     assert second.skipped == 0
     assert second.report_path.is_file()
@@ -327,7 +332,7 @@ def test_ingest_failed_clip_does_not_abort_batch(tmp_path: Path) -> None:
     )
 
     def process_clip(clip: LibraryClip, _video_path: Path):
-        if clip.shot_id == "first":
+        if clip.shot_id == "alpha-first":
             raise RuntimeError("pose exploded")
         return _save_analyzed_clip(
             roots["processed_root"],
@@ -546,3 +551,198 @@ def test_ingest_cli_prints_report_path(
     assert any(line.endswith("report.json") for line in captured)
     assert str(roots["library_root"] / "library.json") in captured
     assert Path(captured[0]).is_file()
+
+
+def test_ingest_unloadable_accepted_rewrites_empty_library(tmp_path: Path) -> None:
+    """Accepted rows that cannot load rewrite library.json with no players."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="curry",
+        clip_stem="catch-and-shoot",
+        sidecar=_valid_sidecar(),
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+    first = ingest_inbox(process_clip=process_clip, **roots)
+    accepted = first.clips[0]
+    shutil.rmtree(roots["processed_root"] / accepted.shot_id / accepted.run_id)
+    (roots["inbox_root"] / "curry" / "catch-and-shoot.mp4").unlink()
+    (roots["inbox_root"] / "curry" / "catch-and-shoot.json").unlink()
+
+    second = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert second.library_index_path == roots["library_root"] / "library.json"
+    assert load_library(roots["library_root"]) == []
+    payload = json.loads(second.report_path.read_text(encoding="utf-8"))
+    assert payload["failed"] == 1
+    assert payload["clips"][0]["clip_stem"] == "catch-and-shoot"
+    assert payload["clips"][0]["status"] == "failed"
+    assert payload["clips"][0]["reason"]
+
+
+def test_ingest_empty_inbox_does_not_rewrite_library(tmp_path: Path) -> None:
+    """An empty accepted ledger leaves a manifest-built library.json in place."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    index = roots["library_root"] / "library.json"
+    index.parent.mkdir(parents=True, exist_ok=True)
+    before = '{"players": [{"player_id": "manifest"}]}\n'
+    index.write_text(before, encoding="utf-8")
+
+    report = ingest_inbox(**roots)
+
+    assert report.library_index_path is None
+    assert index.read_text(encoding="utf-8") == before
+
+
+def test_ingest_distinct_shot_ids_across_player_folders(tmp_path: Path) -> None:
+    """The same clip stem in two player folders becomes two shot_ids and two library players."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="alpha",
+        clip_stem="jumper",
+        sidecar=_valid_sidecar(player_id="alpha") | {"player_name": "Alpha"},
+        video_bytes=b"alpha-jumper",
+    )
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="beta",
+        clip_stem="jumper",
+        sidecar=_valid_sidecar(player_id="beta") | {"player_name": "Beta"},
+        video_bytes=b"beta-jumper",
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+
+    report = ingest_inbox(process_clip=process_clip, **roots)
+
+    shot_ids = {clip.shot_id for clip in report.clips}
+    assert shot_ids == {"alpha-jumper", "beta-jumper"}
+    assert report.accepted == 2
+    players = load_library(roots["library_root"])
+    assert [player.player_id for player in players] == ["alpha", "beta"]
+
+
+def test_ingest_rejects_missing_video(tmp_path: Path) -> None:
+    """A sidecar without a matching video is an isolated reject."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _write_sidecar(roots["inbox_root"] / "curry" / "clip.json", _valid_sidecar())
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+
+    report = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert report.rejected == 1
+    assert report.accepted == 0
+    assert process_clip.calls == []
+    assert report.clips[0].reason == "missing video"
+
+
+def test_ingest_rejects_missing_sidecar(tmp_path: Path) -> None:
+    """A video without a sidecar is an isolated reject."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(roots["inbox_root"], player_id="curry", clip_stem="clip")
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+
+    report = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert report.rejected == 1
+    assert report.accepted == 0
+    assert process_clip.calls == []
+    assert report.clips[0].reason == "missing sidecar"
+
+
+def test_ingest_accepts_provenance_only_sidecar(tmp_path: Path) -> None:
+    """A sidecar may supply provenance instead of source_url."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    payload = _valid_sidecar()
+    del payload["source_url"]
+    payload["provenance"] = "owned backyard capture"
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="curry",
+        clip_stem="catch-and-shoot",
+        sidecar=payload,
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+
+    report = ingest_inbox(process_clip=process_clip, **roots)
+
+    assert report.accepted == 1
+    assert report.rejected == 0
+    assert load_library(roots["library_root"])[0].player_id == "curry"
+
+
+def test_ingest_writes_report_when_rebuild_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Aggregation errors still write report.json, then fail the run."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="curry",
+        clip_stem="catch-and-shoot",
+        sidecar=_valid_sidecar(),
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+
+    def exploding_build(_library_root: Path, _records):
+        raise RuntimeError("median exploded")
+
+    monkeypatch.setattr(
+        "hoop_vision.library.ingest.build_library_from_records",
+        exploding_build,
+    )
+
+    with pytest.raises(RuntimeError, match="median exploded"):
+        ingest_inbox(process_clip=process_clip, **roots)
+
+    reports = list(roots["report_root"].glob("*/report.json"))
+    assert len(reports) == 1
+    payload = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert payload["rebuild_error"] == "median exploded"
+    assert payload["accepted"] == 1
+
+
+def test_ingest_unexpected_accepted_load_error_fails_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Unexpected load errors abort ingest; report.json still records the clip outcomes."""
+    from hoop_vision.library.ingest import ingest_inbox
+
+    roots = _ingest_roots(tmp_path)
+    _place_inbox_clip(
+        roots["inbox_root"],
+        player_id="curry",
+        clip_stem="catch-and-shoot",
+        sidecar=_valid_sidecar(),
+    )
+    process_clip = _accepting_processor(roots["processed_root"], roots["catalog_path"])
+    ingest_inbox(process_clip=process_clip, **roots)
+    (roots["inbox_root"] / "curry" / "catch-and-shoot.mp4").unlink()
+    (roots["inbox_root"] / "curry" / "catch-and-shoot.json").unlink()
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk melted")
+
+    monkeypatch.setattr("hoop_vision.library.ingest.load_shot", boom)
+
+    with pytest.raises(RuntimeError, match="disk melted"):
+        ingest_inbox(process_clip=process_clip, **roots)
+
+    reports = list(roots["report_root"].glob("*/report.json"))
+    assert len(reports) == 2
+    payloads = [json.loads(path.read_text(encoding="utf-8")) for path in reports]
+    assert any(item.get("rebuild_error") == "disk melted" for item in payloads)

@@ -61,7 +61,12 @@ def is_never_commit_path(path: str | Path) -> bool:
     if lower_name == ".env" or (lower_name.startswith(".env.") and lower_name != ".env.example"):
         return True
     lower_parts = tuple(part.lower() for part in parts)
-    if len(lower_parts) >= 3 and lower_parts[-3:] == ("data", "library", "library.json"):
+    if (
+        len(lower_parts) >= 3
+        and lower_parts[-3] == "data"
+        and lower_parts[-2] == "library"
+        and lower_parts[-1] in {"library.json", "ingest-ledger.json"}
+    ):
         return True
     return (
         len(lower_parts) >= 3

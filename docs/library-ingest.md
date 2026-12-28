@@ -9,7 +9,7 @@ data/inbox/{player_id}/{clip_stem}.mp4
 data/inbox/{player_id}/{clip_stem}.json
 ```
 
-Honor `HOOP_DATA_ROOT`: inbox is `{HOOP_DATA_ROOT}/inbox` when set, else `data/inbox`. Library output remains `resolve_library_root()` (`data/library` or `{HOOP_DATA_ROOT}/library`).
+Honor `HOOP_DATA_ROOT`: inbox is `{HOOP_DATA_ROOT}/inbox` when set, else `data/inbox`. Library output remains `resolve_library_root()` (`data/library` or `{HOOP_DATA_ROOT}/library`). Files placed directly in the inbox root (not inside a `{player_id}` folder) are not scanned.
 
 ## Sidecar
 
@@ -44,15 +44,17 @@ Each clip is keyed by a content hash of the video and sidecar (when present) plu
 
 | Ledger status | Next run |
 | ---- | ---- |
-| `accepted` | Skip; keep the stored `shot_id` / `run_id` for `library.json` |
+| `accepted` | Skip only when the stored `shot_id` / `run_id` still loads; otherwise retry |
 | `rejected` | Skip until the hash or pipeline version changes (QC / invalid input) |
 | `failed` | Retry (unexpected processing error) |
+
+An empty inbox, or an ingest with no accepted ledger rows for this pipeline version, does not rewrite `library.json` (a manifest-built index stays in place). A successful ingest with accepted ledger rows rebuilds `library.json` from the ledger only; it does not merge players from a previous manifest build.
 
 GPU detector and RTMW3D load once per process, then each remaining clip is locked, posed, and analyzed through `process_library_clip`. Accept only when the loaded record has non-empty Base and Upper features.
 
 ## Outputs
 
 - `artifacts/library_ingest/<run_id>/report.json` — accepted, rejected, skipped, and failed counts plus per-clip outcomes
-- `data/library/library.json` — rebuilt from **all** accepted ledger records for the current pipeline version (resume must not drop earlier players). The write is atomic.
+- `data/library/library.json` — rebuilt from **all** accepted ledger records for the current pipeline version that still load (resume must not drop earlier players). The write is atomic. Unloadable accepted rows are listed on `report.json`. If every accepted row fails to load, the index is rewritten as `{"players": []}`.
 
 Matching still collapses many accepted shots per `player_id` into one median Base and Upper signature.

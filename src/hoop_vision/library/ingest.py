@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,18 +15,27 @@ from hoop_vision.data.paths import (
     resolve_library_root,
 )
 from hoop_vision.data.records import load_shot
-from hoop_vision.data.schema import ShotRecord
+from hoop_vision.data.schema import ShotRecord, UnsupportedSchemaError, require_path_id
 from hoop_vision.ingest.detect import BasketballDetector, load_basketball_detector
 from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger, LedgerEntry
 from hoop_vision.library.scanner import InboxClip, scan_inbox
 from hoop_vision.library.sidecar import SidecarError, load_inbox_sidecar
 from hoop_vision.match.build import LibraryClip, process_library_clip
-from hoop_vision.match.library import build_library_from_records
+from hoop_vision.match.library import build_library_from_records, write_library_players
 from hoop_vision.pose.extract import load_rtmw3d
 from hoop_vision.versioning import PIPELINE_VERSION, file_sha256, new_run_id
 
 DEFAULT_REPORT_ROOT = Path("artifacts/library_ingest")
 InboxProcessClip = Callable[[LibraryClip, Path], ShotRecord]
+_ACCEPTED_LOAD_ERRORS = (
+    FileNotFoundError,
+    OSError,
+    ValueError,
+    KeyError,
+    json.JSONDecodeError,
+    zipfile.BadZipFile,
+    UnsupportedSchemaError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,13 +103,28 @@ def ingest_inbox(
                 catalog_path=catalog_file,
             )
         )
-    library_index = _rebuild_library(
-        library,
-        ledger,
-        processed_root=processed_dir,
-        catalog_path=catalog_file,
-    )
-    report_path = _write_report(reports / run_id, run_id, outcomes, library_index)
+    library_index: Path | None = None
+    rebuild_error: str | None = None
+    try:
+        library_index, omitted = _rebuild_library(
+            library,
+            ledger,
+            processed_root=processed_dir,
+            catalog_path=catalog_file,
+        )
+        seen_hashes = {outcome.content_hash for outcome in outcomes}
+        outcomes.extend(outcome for outcome in omitted if outcome.content_hash not in seen_hashes)
+    except Exception as exc:
+        rebuild_error = str(exc)
+        raise
+    finally:
+        report_path = _write_report(
+            reports / run_id,
+            run_id,
+            outcomes,
+            library_index,
+            rebuild_error=rebuild_error,
+        )
     return _report_from_outcomes(run_id, outcomes, report_path, library_index)
 
 
@@ -133,11 +158,15 @@ def _ingest_one_clip(
         sidecar = load_inbox_sidecar(clip.sidecar_path, folder_player_id=clip.player_id)
     except SidecarError as exc:
         return _reject(clip, ledger, content_hash, str(exc))
+    try:
+        shot_id = require_path_id(f"{sidecar.player_id}-{clip.clip_stem}", "shot_id")
+    except ValueError as exc:
+        return _reject(clip, ledger, content_hash, str(exc))
     library_clip = LibraryClip(
         player_id=sidecar.player_id,
         player_name=sidecar.player_name,
         clip=clip.video_path.name,
-        shot_id=clip.clip_stem,
+        shot_id=shot_id,
         source_type=sidecar.source_type,
         shooting_side=sidecar.shooting_side,
     )
@@ -219,17 +248,23 @@ def _rebuild_library(
     *,
     processed_root: Path,
     catalog_path: Path,
-) -> Path | None:
+) -> tuple[Path | None, list[ClipOutcome]]:
+    accepted = ledger.accepted_for(PIPELINE_VERSION)
+    if not accepted:
+        return None, []
     records: list[ShotRecord] = []
-    for entry in ledger.accepted_for(PIPELINE_VERSION):
-        record = _load_accepted_record(
+    omitted: list[ClipOutcome] = []
+    for entry in accepted:
+        record, reason = _try_load_accepted_record(
             entry, processed_root=processed_root, catalog_path=catalog_path
         )
-        if record is not None:
-            records.append(record)
+        if record is None:
+            omitted.append(_unloadable_accepted_outcome(entry, reason))
+            continue
+        records.append(record)
     if not records:
-        return None
-    return build_library_from_records(library_root, records)
+        return write_library_players(library_root, ()), omitted
+    return build_library_from_records(library_root, records), omitted
 
 
 def _skip_is_valid(
@@ -252,18 +287,54 @@ def _load_accepted_record(
     processed_root: Path,
     catalog_path: Path,
 ) -> ShotRecord | None:
-    """Load an accepted ledger shot, or None when ids are missing or load_shot fails."""
+    """Load an accepted ledger shot, or None when ids are missing or the record cannot load."""
+    record, _reason = _try_load_accepted_record(
+        entry, processed_root=processed_root, catalog_path=catalog_path
+    )
+    return record
+
+
+def _try_load_accepted_record(
+    entry: LedgerEntry,
+    *,
+    processed_root: Path,
+    catalog_path: Path,
+) -> tuple[ShotRecord | None, str | None]:
     if not entry.shot_id or not entry.run_id:
-        return None
+        return None, "accepted record is missing shot_id or run_id"
     try:
-        return load_shot(
+        record = load_shot(
             entry.shot_id,
             entry.run_id,
             processed_root=processed_root,
             catalog_path=catalog_path,
         )
-    except Exception:
-        return None
+    except _ACCEPTED_LOAD_ERRORS as exc:
+        return None, f"accepted record could not be loaded: {exc}"
+    reason = _library_record_reason(record)
+    if reason is not None:
+        return None, reason
+    return record, None
+
+
+def _library_record_reason(record: ShotRecord) -> str | None:
+    if not record.meta.labels.get("player_id"):
+        return f"shot {record.meta.shot_id} is missing labels.player_id"
+    if not record.shot.base_features or not record.shot.upper_features:
+        return f"shot {record.meta.shot_id} is missing Base or Upper features"
+    return None
+
+
+def _unloadable_accepted_outcome(entry: LedgerEntry, reason: str | None) -> ClipOutcome:
+    return ClipOutcome(
+        player_id=entry.player_id,
+        clip_stem=entry.clip_stem,
+        status="failed",
+        content_hash=entry.content_hash,
+        shot_id=entry.shot_id,
+        run_id=entry.run_id,
+        reason=reason or "accepted record could not be loaded",
+    )
 
 
 def _write_report(
@@ -271,6 +342,7 @@ def _write_report(
     run_id: str,
     outcomes: list[ClipOutcome],
     library_index_path: Path | None,
+    rebuild_error: str | None = None,
 ) -> Path:
     run_dir.mkdir(parents=True, exist_ok=True)
     counts = _count_statuses(outcomes)
@@ -294,6 +366,8 @@ def _write_report(
             for outcome in outcomes
         ],
     }
+    if rebuild_error is not None:
+        payload["rebuild_error"] = rebuild_error
     path = run_dir / "report.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return path

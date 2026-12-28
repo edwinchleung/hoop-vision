@@ -20,7 +20,7 @@ Read JSON reports under `artifacts/`. Do not scrape terminal color for the verdi
 2. Change code in `src/hoop_vision/`, `web/`, tests, or docs as the task requires.
 3. `uv run python scripts/verify.py` — must pass before claiming done. Use `--skip-e2e` to skip Playwright, `--live` to run live eval when doctor is ready, and `--docker` to also run the CPU compose test image.
 4. Optional: `uv run python scripts/run_live_eval.py` when doctor reports live eval ready.
-5. Commit guards: never stage videos, weights, `.npz` dumps, secrets, populated catalogs, or `data/library/library.json`. Leave unrelated dirty files unstaged.
+5. Commit guards: never stage videos, weights, `.npz` dumps, secrets, populated catalogs, `data/library/library.json`, or `data/library/ingest-ledger.json`. Leave unrelated dirty files unstaged. Inbox media under `data/inbox/` is also gitignored.
 
 Optional human install of the repo pre-commit hook (agents must not change git config):
 
@@ -28,7 +28,7 @@ Optional human install of the repo pre-commit hook (agents must not change git c
 git config core.hooksPath .githooks
 ```
 
-Cursor project hooks in `.cursor/hooks.json` deny `git add` and `git commit` when the command would stage never-commit paths. `data/library/manifest.json` is allowed.
+Cursor project hooks in `.cursor/hooks.json` deny `git add` and `git commit` when the command would stage never-commit paths. `data/library/manifest.json` is allowed. `data/library/library.json` and `data/library/ingest-ledger.json` are not.
 
 GitHub PRs merge on CPU CI. Live GPU eval is a local optional gate, not a merge blocker.
 

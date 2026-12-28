@@ -60,7 +60,7 @@ def test_fake_tracked_mp4_fails_the_checker() -> None:
 
 
 def test_never_commit_set_matches_house_rules() -> None:
-    """Videos, weights, arrays, secrets, catalogs, and library.json are blocked."""
+    """Videos, weights, arrays, secrets, catalogs, and library JSON artifacts are blocked."""
     blocked = [
         "highlight.mp4",
         "clip.avi",
@@ -80,6 +80,8 @@ def test_never_commit_set_matches_house_rules() -> None:
         "data/catalog/shots.sqlite",
         "data/library/library.json",
         r"data\library\library.json",
+        "data/library/ingest-ledger.json",
+        r"data\library\ingest-ledger.json",
     ]
     for path in blocked:
         assert is_never_commit_path(path), path

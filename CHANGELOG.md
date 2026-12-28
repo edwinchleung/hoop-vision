@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Inbox ingest for owned or licensed pre-trimmed jumpshot clips (`scripts/ingest_library.py`). Resume skips accepted and rejected content hashes for the current `PIPELINE_VERSION`. Package version and pipeline version are unchanged.
+Inbox ingest for owned or licensed pre-trimmed jumpshot clips (`scripts/ingest_library.py`). Resume skips accepted hashes only when the stored record still loads, and skips rejected hashes until the content or `PIPELINE_VERSION` changes. Package version and pipeline version are unchanged.
 
 ## 0.4.0 — 2026-12-28
 
