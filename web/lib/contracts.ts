@@ -59,6 +59,9 @@ export const MatchResultSchema = z.object({
 
 export type MatchResult = z.infer<typeof MatchResultSchema>;
 
+const poseFrameSchema = z.array(z.array(z.tuple([z.number(), z.number()])));
+const scoreFrameSchema = z.array(z.array(z.number()));
+
 export const UploadResultSchema = z.object({
   shot_id: z.string(),
   run_id: z.string(),
@@ -68,9 +71,11 @@ export const UploadResultSchema = z.object({
   warning: z.string().nullable(),
   match_pose_placeholder: z.boolean(),
   fps: z.number(),
-  keypoints_2d: z.array(z.array(z.tuple([z.number(), z.number()]))),
-  scores: z.array(z.array(z.number())),
+  keypoints_2d: poseFrameSchema,
+  scores: scoreFrameSchema,
   timestamps: z.array(z.number()),
+  match_keypoints_2d: poseFrameSchema.nullable(),
+  match_scores: scoreFrameSchema.nullable(),
 });
 
 export type UploadResult = z.infer<typeof UploadResultSchema>;
@@ -140,6 +145,13 @@ export const FIXTURE_UPLOAD_RESULT: UploadResult = {
   keypoints_2d: Array.from({ length: 8 }, () =>
     Array.from({ length: 17 }, (_, joint) => [joint * 4, joint * 3] as [number, number]),
   ),
+  match_keypoints_2d: Array.from({ length: 8 }, (_, frame) =>
+    Array.from({ length: 17 }, (_, joint) => [
+      56 + joint * 2 - frame,
+      88 + joint - frame * 2,
+    ] as [number, number]),
+  ),
   scores: Array.from({ length: 8 }, () => Array.from({ length: 17 }, () => 0.95)),
+  match_scores: Array.from({ length: 8 }, () => Array.from({ length: 17 }, () => 0.95)),
   timestamps: Array.from({ length: 8 }, (_, index) => index / 30),
 };

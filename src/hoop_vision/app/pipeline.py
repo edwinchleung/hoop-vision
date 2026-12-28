@@ -57,6 +57,8 @@ class UploadResult:
     quality_flags: tuple[str, ...]
     labels: dict[str, str]
     match_pose_placeholder: bool = False
+    match_keypoints_2d: np.ndarray | None = None
+    match_scores: np.ndarray | None = None
 
 
 def fixture_mode() -> bool:
@@ -173,6 +175,8 @@ def process_upload(
             shooting_side=shooting_side,
             dtw_path=match.upper_dtw_path,
         )
+    match_keypoints_2d = None if match_pose is None else match_pose["keypoints_2d"]
+    match_scores = None if match_pose is None else match_pose["scores"]
     return UploadResult(
         record=record,
         match=match,
@@ -181,6 +185,8 @@ def process_upload(
         quality_flags=tuple(quality_flags),
         labels=dict(labels),
         match_pose_placeholder=match_pose_placeholder,
+        match_keypoints_2d=match_keypoints_2d,
+        match_scores=match_scores,
     )
 
 

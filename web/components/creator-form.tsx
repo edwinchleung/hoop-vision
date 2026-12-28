@@ -230,7 +230,9 @@ export function CreatorForm() {
     uploadMutation.isPending ||
     (jobId !== null &&
       activeJob &&
-      (activeJob.status === "queued" || activeJob.status === "running"));
+      (activeJob.status === "queued" ||
+        activeJob.status === "running" ||
+        activeJob.status === "failed"));
 
   const previewReady = preview.status === "ready";
 

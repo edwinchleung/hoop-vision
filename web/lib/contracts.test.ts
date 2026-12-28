@@ -5,6 +5,7 @@ import {
   StatusSchema,
   UploadResultSchema,
 } from "@/lib/contracts";
+import { matchArraysDifferFromUser } from "@/lib/match-playback";
 
 describe("StatusSchema", () => {
   it("rejects malformed status payloads", () => {
@@ -34,6 +35,12 @@ describe("UploadResultSchema", () => {
   it("accepts a fixture-like payload", () => {
     const result = UploadResultSchema.safeParse(FIXTURE_UPLOAD_RESULT);
     expect(result.success).toBe(true);
+    expect(
+      matchArraysDifferFromUser(
+        FIXTURE_UPLOAD_RESULT.keypoints_2d,
+        FIXTURE_UPLOAD_RESULT.match_keypoints_2d!,
+      ),
+    ).toBe(true);
   });
 
   it("rejects a missing match block", () => {

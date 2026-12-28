@@ -94,6 +94,10 @@ def test_fixture_upload_pipeline(client: TestClient, data_root: Path) -> None:
     assert len(result["keypoints_2d"]) > 0
     assert len(result["scores"]) > 0
     assert len(result["timestamps"]) > 0
+    match_keypoints = result["match_keypoints_2d"]
+    assert match_keypoints is not None
+    assert match_keypoints != result["keypoints_2d"]
+    assert result["match_scores"] is not None
 
 
 def test_reprocess_creates_new_run_id(client: TestClient) -> None:

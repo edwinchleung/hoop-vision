@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
+import { canDrawMatchPose } from "@/lib/match-playback";
 import {
   drawPoseFrame,
   fitKeypointsToCanvas,
@@ -17,6 +18,8 @@ type PosePlaybackProps = {
   fps: number;
   matchPosePlaceholder: boolean;
   matchLabel: string;
+  matchKeypoints: Keypoints2D | null;
+  matchScores: number[][] | null;
 };
 
 export function PosePlayback({
@@ -25,6 +28,8 @@ export function PosePlayback({
   fps,
   matchPosePlaceholder,
   matchLabel,
+  matchKeypoints,
+  matchScores,
 }: PosePlaybackProps) {
   const frameCount = keypoints.length;
   const [frameIndex, setFrameIndex] = useState(0);
@@ -33,10 +38,23 @@ export function PosePlayback({
   const matchCanvasRef = useRef<HTMLCanvasElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
 
-  const fitted = useMemo(
+  const drawMatchPose = canDrawMatchPose(
+    matchPosePlaceholder,
+    matchKeypoints,
+    matchScores,
+  );
+
+  const fittedUser = useMemo(
     () => fitKeypointsToCanvas(keypoints, CANVAS_SIZE),
     [keypoints],
   );
+
+  const fittedMatch = useMemo(() => {
+    if (!drawMatchPose || !matchKeypoints) {
+      return null;
+    }
+    return fitKeypointsToCanvas(matchKeypoints, CANVAS_SIZE);
+  }, [drawMatchPose, matchKeypoints]);
 
   const paintFrame = useCallback(
     (index: number) => {
@@ -44,25 +62,25 @@ export function PosePlayback({
       if (userCanvas) {
         const ctx = userCanvas.getContext("2d");
         if (ctx) {
-          drawPoseFrame(ctx, fitted[index] ?? [], scores[index] ?? [], CANVAS_SIZE);
+          drawPoseFrame(ctx, fittedUser[index] ?? [], scores[index] ?? [], CANVAS_SIZE);
         }
       }
-      if (!matchPosePlaceholder) {
+      if (drawMatchPose && fittedMatch && matchScores) {
         const matchCanvas = matchCanvasRef.current;
         if (matchCanvas) {
           const ctx = matchCanvas.getContext("2d");
           if (ctx) {
             drawPoseFrame(
               ctx,
-              fitted[index] ?? [],
-              scores[index] ?? [],
+              fittedMatch[index] ?? [],
+              matchScores[index] ?? [],
               CANVAS_SIZE,
             );
           }
         }
       }
     },
-    [fitted, matchPosePlaceholder, scores],
+    [drawMatchPose, fittedMatch, fittedUser, matchScores, scores],
   );
 
   useEffect(() => {
@@ -134,7 +152,9 @@ export function PosePlayback({
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <PlaybackPane label="You" canvasRef={userCanvasRef} />
-        {matchPosePlaceholder ? (
+        {drawMatchPose ? (
+          <PlaybackPane label={matchLabel} canvasRef={matchCanvasRef} />
+        ) : (
           <div
             className="flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-court-line/35 bg-court-floor/80 p-4 text-center"
             aria-label="Match pose unavailable"
@@ -146,8 +166,6 @@ export function PosePlayback({
               Library match skeleton loads in a later release.
             </p>
           </div>
-        ) : (
-          <PlaybackPane label={matchLabel} canvasRef={matchCanvasRef} />
         )}
       </div>
 

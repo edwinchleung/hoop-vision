@@ -84,6 +84,8 @@ export function ResultPanel({ result }: { result: UploadResult }) {
         scores={result.scores}
         fps={result.fps}
         matchPosePlaceholder={result.match_pose_placeholder}
+        matchKeypoints={result.match_keypoints_2d}
+        matchScores={result.match_scores}
         matchLabel={`Match: ${match.upper_player_id}`}
       />
     </div>

@@ -57,6 +57,8 @@ def upload_result_payload(result: UploadResult) -> dict[str, object]:
     record = result.record
     joints, scores, timestamps = pose_playback_arrays(record)
     warning = quality_warning(result.quality_flags, result.labels)
+    match_keypoints = result.match_keypoints_2d
+    match_scores = result.match_scores
     return {
         "shot_id": record.meta.shot_id,
         "run_id": record.meta.run_id,
@@ -69,6 +71,10 @@ def upload_result_payload(result: UploadResult) -> dict[str, object]:
         "keypoints_2d": ndarray_to_nested_list(joints),
         "scores": ndarray_to_nested_list(scores),
         "timestamps": ndarray_to_nested_list(timestamps),
+        "match_keypoints_2d": (
+            None if match_keypoints is None else ndarray_to_nested_list(match_keypoints)
+        ),
+        "match_scores": (None if match_scores is None else ndarray_to_nested_list(match_scores)),
     }
 
 
