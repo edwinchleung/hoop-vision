@@ -147,10 +147,15 @@ def _default_processor(
     processed_root: Path | None,
     catalog_path: Path | None,
 ) -> ProcessClip:
-    detector = load_basketball_detector()
-    pose_model = load_rtmw3d()
+    detector: BasketballDetector | None = None
+    pose_model: object | None = None
 
     def process_clip(clip: LibraryClip) -> ShotRecord:
+        nonlocal detector, pose_model
+        if detector is None:
+            detector = load_basketball_detector()
+        if pose_model is None:
+            pose_model = load_rtmw3d()
         return process_library_clip(
             clip,
             library_root / clip.clip,

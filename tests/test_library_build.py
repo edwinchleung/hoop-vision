@@ -482,3 +482,41 @@ def test_build_library_missing_clip_raises(tmp_path: Path) -> None:
             processed_root=tmp_path / "processed",
             catalog_path=tmp_path / "catalog" / "shots.sqlite",
         )
+
+
+def test_build_library_missing_clip_skips_model_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Missing clips fail before default processor loads weights."""
+    from hoop_vision.match.build import build_library
+
+    def models_must_not_load(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("model load must not run for missing clip")
+
+    monkeypatch.setattr(
+        "hoop_vision.match.build.load_basketball_detector",
+        models_must_not_load,
+    )
+    monkeypatch.setattr("hoop_vision.match.build.load_rtmw3d", models_must_not_load)
+
+    library_root = tmp_path / "library"
+    library_root.mkdir()
+    manifest = library_root / "manifest.json"
+    _write_manifest(
+        manifest,
+        [
+            {
+                "player_id": "alpha",
+                "player_name": "Alpha shooter",
+                "clip": "missing.mp4",
+            }
+        ],
+    )
+
+    with pytest.raises(FileNotFoundError, match="missing.mp4"):
+        build_library(
+            library_root,
+            manifest,
+            processed_root=tmp_path / "processed",
+            catalog_path=tmp_path / "catalog" / "shots.sqlite",
+        )
