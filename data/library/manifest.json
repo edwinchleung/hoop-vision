@@ -1,24 +1,46 @@
 {
   "players": [
     {
-      "player_id": "curry",
-      "player_name": "Stephen Curry",
-      "clip": "curry.mp4"
+      "player_id": "plos_s001",
+      "player_name": "PLOS above-head shooter",
+      "clip": "plos-s001.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
     },
     {
-      "player_id": "thompson",
-      "player_name": "Klay Thompson",
-      "clip": "thompson.mp4"
+      "player_id": "plos_s009",
+      "player_name": "PLOS dribble jump shooter",
+      "clip": "plos-s009.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
     },
     {
-      "player_id": "durant",
-      "player_name": "Kevin Durant",
-      "clip": "durant.mp4"
+      "player_id": "pexels_8979102",
+      "player_name": "Pexels outdoor shooter",
+      "clip": "pexels-8979102.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
     },
     {
-      "player_id": "booker",
-      "player_name": "Devin Booker",
-      "clip": "booker.mp4"
+      "player_id": "pexels_4742296",
+      "player_name": "Pexels park side shooter",
+      "clip": "pexels-4742296.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
+    },
+    {
+      "player_id": "pexels_5275691",
+      "player_name": "Pexels outdoor court shooter",
+      "clip": "pexels-5275691.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
+    },
+    {
+      "player_id": "mixkit_2278",
+      "player_name": "Mixkit outdoor free-throw shooter",
+      "clip": "mixkit-2278.mp4",
+      "source_type": "phone",
+      "shooting_side": "right"
     }
   ]
 }
