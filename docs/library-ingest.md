@@ -49,6 +49,22 @@ The CLI prints the report path, then the library index path if `library.json` wa
 
 `scripts/build_library.py` still builds `library.json` from the six-clip manifest.
 
+## Web
+
+The Library page (`/library`) has an **Add clips** form that writes the same inbox layout and runs the same ingest as the CLI. Each submit covers one player and can batch one or more `.mp4` files. Submit a separate batch for each player.
+
+Shared fields for the batch follow the sidecar rules above:
+
+- **Player ID**, **Player name**, and **License** are required.
+- **Source URL** or **Provenance**: fill at least one.
+- **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
+
+Each clip has optional lock cues: a click on a preview frame, a jersey number, and a team color. If a clip's preview fails, the clip can still be ingested without a click. Multi-player clips still need a click or jersey to lock.
+
+Submitting sends `POST /library/ingest` to FastAPI through the Next `/api/library/ingest` proxy. The request carries the repeated `files`, the shared fields, and a `clips` JSON array of per-clip cues in the same order. Invalid input returns `400`. Ingest shares one work slot with Creator uploads, so a submit while either is running returns `409`.
+
+The job writes each clip and its sidecar under `{inbox}/{player_id}/`, adding a numeric suffix when a stem is already taken, and then runs the inbox ingest. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes. Because ingest scans the whole inbox, earlier clips can appear as `skipped`. A successful ingest rebuilds `library.json` from accepted ledger records only, refreshes the player list, and clears the selected clips.
+
 ## Resume
 
 Each clip is keyed by a content hash of the video and sidecar (when present) plus the current `PIPELINE_VERSION`. The ledger lives at `{library_root}/ingest-ledger.json` and is gitignored.

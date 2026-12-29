@@ -18,6 +18,10 @@ lock → crop → RTMW3D → dip/set/release → Base/Upper DTW → FastAPI → 
 
 `app/` holds Jumpshot Creator pipeline and view helpers used by the API. `data/` loads and catalogs versioned records. `qa/` writes numeric visual reports and contact sheets. `versioning/` stamps `schema_version`, `pipeline_version`, model IDs/hashes, `git_sha`, and `run_id`. `harness/` holds agent doctor, verify, and live-eval helpers; thin CLIs live in `scripts/`.
 
+## Library ingest
+
+Reference clips can be added from the Library page's **Add clips** form or from the inbox CLI (`scripts/ingest_library.py`). The form posts one player's batch of `.mp4` clips and sidecar metadata to `POST /library/ingest`. `library/` writes those clips into the inbox and runs the inbox ingest, which rebuilds `library.json` from accepted ledger records. The page follows progress with `GET /library/ingest/{job_id}`. Library ingest and Creator uploads share one work slot. See [library-ingest.md](library-ingest.md).
+
 ## Records
 
 Each processed shot is `data/processed/{shot_id}/{run_id}/` with `meta.json`, `pose.npz`, and `shot.json`. Reprocessing the same `shot_id` writes a new `run_id`. See [schema.md](schema.md).
