@@ -30,7 +30,6 @@ _FORM = {
     "player_name": "Jayson Tatum",
     "source_type": "phone",
     "shooting_side": "right",
-    "license": "owned-self-capture",
     "source_url": "https://example.invalid/tatum-01",
 }
 _CLIP = ("shot1.mp4", b"clip-bytes")
@@ -153,7 +152,9 @@ def test_fixture_ingest_rebuilds_library(client: TestClient, data_root: Path) ->
     inbox_clip = data_root / "inbox" / "tatum" / "shot1.mp4"
     assert inbox_clip.read_bytes() == b"clip-bytes"
     sidecar = load_inbox_sidecar(inbox_clip.with_suffix(".json"), folder_player_id="tatum")
-    assert sidecar.license == "owned-self-capture"
+    written = json.loads(inbox_clip.with_suffix(".json").read_text(encoding="utf-8"))
+    assert sidecar.player_name == "Jayson Tatum"
+    assert "license" not in written
     record = load_shot(
         clip["shot_id"],
         clip["run_id"],
@@ -207,7 +208,6 @@ def test_fixture_ingest_only_processes_uploaded_clips(client: TestClient, data_r
     [
         ((_CLIP,), {"clips": "[]"}),
         ((("shot1.mov", b"clip"),), {}),
-        ((_CLIP,), {"license": None}),
         ((_CLIP,), {"clips": "not json"}),
         ((_CLIP,), {"clips": "{}"}),
         ((_CLIP,), {"clips": "[1]"}),
@@ -230,6 +230,55 @@ def test_invalid_ingest_returns_400(
 
     assert response.status_code == 400
     assert not (data_root / "inbox").exists()
+
+
+def test_ingest_without_license_is_accepted(client: TestClient, data_root: Path) -> None:
+    """POST /library/ingest no longer requires license."""
+    finished = _finish_ingest(client, _post_ingest(client, license=None))
+
+    assert finished["status"] == "succeeded"
+    sidecar_path = data_root / "inbox" / "tatum" / "shot1.json"
+    assert "license" not in json.loads(sidecar_path.read_text(encoding="utf-8"))
+
+
+def test_omitted_player_id_is_derived_from_name(client: TestClient, data_root: Path) -> None:
+    """A missing player_id is derived from player_name."""
+    finished = _finish_ingest(client, _post_ingest(client, player_id=None))
+
+    assert finished["status"] == "succeeded"
+    (clip,) = finished["result"]["clips"]
+    assert clip["player_id"] == "jayson-tatum"
+    sidecar = load_inbox_sidecar(
+        data_root / "inbox" / "jayson-tatum" / "shot1.json",
+        folder_player_id="jayson-tatum",
+    )
+    assert sidecar.player_id == "jayson-tatum"
+
+
+def test_blank_player_id_is_derived_from_name(client: TestClient, data_root: Path) -> None:
+    """A blank player_id is derived from player_name."""
+    finished = _finish_ingest(client, _post_ingest(client, player_id=""))
+
+    assert finished["status"] == "succeeded"
+    assert finished["result"]["clips"][0]["player_id"] == "jayson-tatum"
+
+
+def test_omitted_player_id_reuses_library_name_match(client: TestClient, data_root: Path) -> None:
+    """A missing player_id reuses the library id when the name matches."""
+    library_dir = data_root / "library"
+    library_dir.mkdir(parents=True, exist_ok=True)
+    player = {
+        "player_id": "tatum",
+        "player_name": "Jayson Tatum",
+        "base_features": {"hip_drop": 0.1},
+        "upper_features": {"release_angle": 45.0},
+    }
+    (library_dir / "library.json").write_text(json.dumps({"players": [player]}), encoding="utf-8")
+
+    finished = _finish_ingest(client, _post_ingest(client, player_id=None))
+
+    assert finished["status"] == "succeeded"
+    assert finished["result"]["clips"][0]["player_id"] == "tatum"
 
 
 def test_unknown_ingest_job_returns_404(client: TestClient) -> None:

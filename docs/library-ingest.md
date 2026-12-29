@@ -21,8 +21,9 @@ Required JSON object fields:
 | `player_name` | Non-empty string |
 | `source_type` | `phone` or `broadcast` |
 | `shooting_side` | `right` or `left` |
-| `license` | Non-empty string |
 | provenance | `source_url` **or** `provenance` (at least one non-empty string) |
+
+Older sidecars that still include `license` remain valid. New writes omit `license`.
 
 Optional lock cues (same semantics as Creator and library manifest entries):
 
@@ -55,9 +56,11 @@ The Library page (`/library`) has an **Add clips** form that writes the same inb
 
 Shared fields for the batch follow the sidecar rules above:
 
-- **Player ID**, **Player name**, and **License** are required.
+- **Player name** is required. The server derives **Player ID** from the name: reuse a library player whose name matches after case-insensitive, whitespace-collapsed compare, otherwise slug the name (`Stephen Curry` → `stephen-curry`). If that slug is taken by a different name, append `-2`, `-3`, ….
 - **Source URL** or **Provenance**: fill at least one.
 - **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
+
+The CLI still reads `player_id` from each sidecar and inbox folder.
 
 Each clip has optional lock cues: a click on a preview frame, a jersey number, and a team color. If a clip's preview fails, the clip can still be ingested without a click. Multi-player clips still need a click or jersey to lock.
 

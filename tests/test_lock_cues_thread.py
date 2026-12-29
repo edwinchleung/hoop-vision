@@ -19,7 +19,6 @@ def test_parse_sidecar_optional_lock_cues(tmp_path: Path) -> None:
   "player_name": "Stephen Curry",
   "source_type": "broadcast",
   "shooting_side": "right",
-  "license": "test",
   "source_url": "https://example.com",
   "jersey_number": 30,
   "click_frame": 2,
@@ -46,7 +45,6 @@ def test_parse_sidecar_rejects_non_numeric_click(tmp_path: Path) -> None:
   "player_name": "Stephen Curry",
   "source_type": "phone",
   "shooting_side": "right",
-  "license": "test",
   "source_url": "https://example.com",
   "click_x": "left",
   "click_y": 20
@@ -70,7 +68,6 @@ def test_parse_sidecar_rejects_bad_jersey(tmp_path: Path) -> None:
   "player_name": "Stephen Curry",
   "source_type": "phone",
   "shooting_side": "right",
-  "license": "test",
   "source_url": "https://example.com",
   "jersey_number": 100
 }

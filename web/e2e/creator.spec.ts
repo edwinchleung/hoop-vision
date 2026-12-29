@@ -272,17 +272,16 @@ test.describe("Creator fixture parity", () => {
     page,
   }, testInfo) => {
     const mp4 = tinyMp4Buffer();
-    const playerId = `ingest_star_${testInfo.retry}`;
     const playerName = `Ingest Star ${testInfo.retry}`;
+    const playerId = `ingest-star-${testInfo.retry}`;
     await page.goto(appUrl("/library"));
     await expect(page.getByRole("heading", { name: "Add clips" })).toBeVisible();
     await expect(page.locator('a[href^="/library/"]').first()).toBeVisible({
       timeout: 15_000,
     });
 
-    await page.getByLabel("Player ID (required)").fill(playerId);
     await page.getByLabel("Player name (required)").fill(playerName);
-    await page.getByLabel("License (required)").fill("owned-self-capture");
+    await expect(page.getByText(`Player ID: ${playerId}`)).toBeVisible();
     await page.getByLabel("Provenance").fill("club practice");
     await page.locator('input[type="file"]').setInputFiles({
       name: "ingest-star.mp4",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hoop_vision.data.paths import resolve_inbox_root, resolve_library_root
@@ -18,6 +18,7 @@ from hoop_vision.library.ingest import (
     ingest_inbox,
 )
 from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger
+from hoop_vision.library.player_id import load_library_players, resolve_player_id
 from hoop_vision.library.sidecar import InboxSidecar, parse_inbox_sidecar
 from hoop_vision.versioning import PIPELINE_VERSION
 
@@ -47,11 +48,10 @@ class LibraryUploadClip:
 class LibraryUploadRequest:
     """Shared player metadata for a batch of uploaded clips."""
 
-    player_id: str
     player_name: str
     source_type: str
     shooting_side: str
-    license: str
+    player_id: str = ""
     source_url: str = ""
     provenance: str = ""
     clips: tuple[LibraryUploadClip, ...] = ()
@@ -99,7 +99,7 @@ def pair_library_upload_clips(
 
 def validate_library_upload(request: LibraryUploadRequest) -> None:
     """Raise LibraryUploadError when the request could not be written to the inbox."""
-    _plan_inbox_clips(request, None, None)
+    _plan_inbox_clips(request, None, None, None)
 
 
 def write_library_inbox_clips(
@@ -113,7 +113,7 @@ def write_library_inbox_clips(
     With library_root, a retry of the same video replaces its failed or rejected inbox pair.
     """
     ledger = None if library_root is None else IngestLedger.load(Path(library_root) / LEDGER_NAME)
-    planned = _plan_inbox_clips(request, inbox_root, ledger)
+    planned = _plan_inbox_clips(request, inbox_root, ledger, library_root)
     planned[0][0].parent.mkdir(parents=True, exist_ok=True)
     for video_path, video_bytes, payload in planned:
         video_path.write_bytes(video_bytes)
@@ -127,12 +127,14 @@ def _plan_inbox_clips(
     request: LibraryUploadRequest,
     inbox_root: Path | None,
     ledger: IngestLedger | None,
+    library_root: Path | None,
 ) -> list[tuple[Path, bytes, _SidecarPayload]]:
     if not request.clips:
         raise LibraryUploadError("library upload requires at least one clip")
     inbox = Path(inbox_root) if inbox_root is not None else resolve_inbox_root()
     try:
-        player_id = require_path_id(request.player_id, "player_id")
+        request = _with_resolved_player_id(request, library_root)
+        player_id = request.player_id
         player_dir = inbox / player_id
         planned: list[tuple[Path, bytes, _SidecarPayload]] = []
         taken = _taken_stems(player_dir)
@@ -232,6 +234,16 @@ def _free_stem(
     return candidate
 
 
+def _with_resolved_player_id(
+    request: LibraryUploadRequest, library_root: Path | None
+) -> LibraryUploadRequest:
+    explicit = request.player_id.strip()
+    if explicit:
+        return replace(request, player_id=require_path_id(explicit, "player_id"))
+    player_id = resolve_player_id(request.player_name, load_library_players(library_root))
+    return replace(request, player_id=player_id)
+
+
 def _sidecar_payload(request: LibraryUploadRequest, clip: LibraryUploadClip) -> _SidecarPayload:
     sidecar = parse_inbox_sidecar(
         {
@@ -239,7 +251,6 @@ def _sidecar_payload(request: LibraryUploadRequest, clip: LibraryUploadClip) -> 
             "player_name": request.player_name,
             "source_type": request.source_type,
             "shooting_side": request.shooting_side,
-            "license": request.license,
             "source_url": request.source_url,
             "provenance": request.provenance,
             "click_x": clip.click_x,
@@ -259,7 +270,6 @@ def _payload_from_sidecar(sidecar: InboxSidecar) -> _SidecarPayload:
         "player_name": sidecar.player_name,
         "source_type": sidecar.source_type,
         "shooting_side": sidecar.shooting_side,
-        "license": sidecar.license,
     }
     if sidecar.source_url:
         payload["source_url"] = sidecar.source_url

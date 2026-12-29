@@ -31,7 +31,6 @@ def _valid_sidecar(*, player_id: str = "curry") -> dict[str, object]:
         "player_name": "Stephen Curry",
         "source_type": "phone",
         "shooting_side": "right",
-        "license": "owned-self-capture",
         "source_url": "https://example.invalid/curry-01",
     }
 
@@ -41,12 +40,40 @@ def test_load_sidecar_rejects_missing_required_field(tmp_path: Path) -> None:
     from hoop_vision.library.sidecar import SidecarError, load_inbox_sidecar
 
     payload = _valid_sidecar()
-    del payload["license"]
+    del payload["player_name"]
     path = tmp_path / "curry" / "clip.json"
     _write_sidecar(path, payload)
 
-    with pytest.raises(SidecarError, match="license"):
+    with pytest.raises(SidecarError, match="player_name"):
         load_inbox_sidecar(path, folder_player_id="curry")
+
+
+def test_load_sidecar_without_license_is_valid(tmp_path: Path) -> None:
+    """License is optional; a sidecar without it still loads."""
+    from hoop_vision.library.sidecar import load_inbox_sidecar
+
+    path = tmp_path / "curry" / "clip.json"
+    _write_sidecar(path, _valid_sidecar())
+
+    sidecar = load_inbox_sidecar(path, folder_player_id="curry")
+
+    assert sidecar.player_id == "curry"
+    assert sidecar.player_name == "Stephen Curry"
+
+
+def test_load_sidecar_ignores_leftover_license(tmp_path: Path) -> None:
+    """Old sidecars that still contain license remain valid."""
+    from hoop_vision.library.sidecar import load_inbox_sidecar
+
+    payload = _valid_sidecar()
+    payload["license"] = "owned-self-capture"
+    path = tmp_path / "curry" / "clip.json"
+    _write_sidecar(path, payload)
+
+    sidecar = load_inbox_sidecar(path, folder_player_id="curry")
+
+    assert sidecar.player_id == "curry"
+    assert not hasattr(sidecar, "license")
 
 
 def test_load_sidecar_rejects_bad_source_type(tmp_path: Path) -> None:

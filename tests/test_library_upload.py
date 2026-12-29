@@ -87,7 +87,6 @@ def _request(*clips: LibraryUploadClip) -> LibraryUploadRequest:
         player_name="Stephen Curry",
         source_type="phone",
         shooting_side="right",
-        license="owned-self-capture",
         source_url="https://example.invalid/curry-01",
         clips=clips or (_clip(),),
     )
@@ -124,7 +123,8 @@ def test_one_clip_writes_inbox_pair_and_ingests(tmp_path: Path) -> None:
     assert (player_dir / "shot1.mp4").read_bytes() == b"clip-bytes"
     sidecar = load_inbox_sidecar(player_dir / "shot1.json", folder_player_id="curry")
     assert sidecar.player_name == "Stephen Curry"
-    assert sidecar.license == "owned-self-capture"
+    written = json.loads((player_dir / "shot1.json").read_text(encoding="utf-8"))
+    assert "license" not in written
     assert report.accepted == 1
     assert report.clips[0].shot_id == "curry-shot1"
     assert [player.player_id for player in load_library(tmp_path / "library")] == ["curry"]
@@ -250,7 +250,6 @@ def test_sidecar_includes_only_set_cues(tmp_path: Path) -> None:
         "player_name",
         "source_type",
         "shooting_side",
-        "license",
         "source_url",
     }
     cues = load_inbox_sidecar(cued_path.with_suffix(".json"), folder_player_id="curry").lock_cues
@@ -283,10 +282,9 @@ def test_invalid_clip_raises_without_writing(
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("license", "", "license"),
         ("source_url", "", "source_url or provenance"),
         ("player_id", "../x", "player_id"),
-        ("player_id", "", "player_id"),
+        ("player_name", "", "player_name"),
     ],
 )
 def test_invalid_player_metadata_raises(
@@ -297,6 +295,54 @@ def test_invalid_player_metadata_raises(
         write_library_inbox_clips(replace(_request(), **{field: value}), inbox_root=tmp_path)
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_omitted_player_id_is_derived_from_name(tmp_path: Path) -> None:
+    """A blank player_id is slugged from player_name when the library is empty."""
+    request = replace(_request(), player_id="")
+
+    (path,) = write_library_inbox_clips(
+        request, inbox_root=tmp_path / "inbox", library_root=tmp_path / "library"
+    )
+
+    assert path == tmp_path / "inbox" / "stephen-curry" / "shot1.mp4"
+    sidecar = load_inbox_sidecar(path.with_suffix(".json"), folder_player_id="stephen-curry")
+    assert sidecar.player_id == "stephen-curry"
+
+
+def test_omitted_player_id_reuses_library_name_match(tmp_path: Path) -> None:
+    """A blank player_id reuses the library id when the player name matches."""
+    library_root = tmp_path / "library"
+    library_root.mkdir()
+    (library_root / "library.json").write_text(
+        json.dumps(
+            {
+                "players": [
+                    {
+                        "player_id": "curry",
+                        "player_name": "Stephen Curry",
+                        "base_features": {"hip_drop": 0.1},
+                        "upper_features": {"release_angle": 45.0},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    request = replace(_request(), player_id="")
+
+    (path,) = write_library_inbox_clips(
+        request, inbox_root=tmp_path / "inbox", library_root=library_root
+    )
+
+    assert path == tmp_path / "inbox" / "curry" / "shot1.mp4"
+
+
+def test_explicit_player_id_is_kept(tmp_path: Path) -> None:
+    """An explicit player_id is used even when it differs from the name slug."""
+    (path,) = write_library_inbox_clips(_request(), inbox_root=tmp_path)
+
+    assert path == tmp_path / "curry" / "shot1.mp4"
 
 
 def test_empty_clips_raises(tmp_path: Path) -> None:

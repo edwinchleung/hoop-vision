@@ -10,13 +10,14 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Surface } from "@/components/ui/surface";
 import type { NaturalPoint } from "@/lib/click-map";
-import { fetchStatus } from "@/lib/client-api";
+import { fetchLibraryList, fetchStatus } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import {
   LibraryIngestJobSchema,
   type LibraryIngestJob,
   type LibraryIngestResult,
 } from "@/lib/contracts";
+import { resolvePlayerId } from "@/lib/player-id";
 import { fetchPreview, type PreviewFrame } from "@/lib/preview";
 
 type SourceType = "broadcast" | "phone";
@@ -33,9 +34,7 @@ const SIDE_OPTIONS = [
 ] as const;
 
 const PLAYER_FIELDS = [
-  { name: "player_id", label: "Player ID", required: true },
   { name: "player_name", label: "Player name", required: true },
-  { name: "license", label: "License", required: true },
   { name: "source_url", label: "Source URL", required: false },
   { name: "provenance", label: "Provenance", required: false },
 ] as const;
@@ -43,9 +42,7 @@ const PLAYER_FIELDS = [
 type PlayerFields = Record<(typeof PLAYER_FIELDS)[number]["name"], string>;
 
 const EMPTY_PLAYER: PlayerFields = {
-  player_id: "",
   player_name: "",
-  license: "",
   source_url: "",
   provenance: "",
 };
@@ -271,7 +268,7 @@ function IngestOutcomes({ result }: { result: LibraryIngestResult }) {
   );
 }
 
-/** Upload one player's licensed mp4 clips and follow the library ingest job. */
+/** Upload one player's mp4 clips and follow the library ingest job. */
 export function LibraryIngestForm() {
   const queryClient = useQueryClient();
   const [player, setPlayer] = useState<PlayerFields>(EMPTY_PLAYER);
@@ -287,6 +284,11 @@ export function LibraryIngestForm() {
   const statusQuery = useQuery({
     queryKey: ["settings-status"],
     queryFn: () => fetchStatus(),
+  });
+
+  const libraryQuery = useQuery({
+    queryKey: ["library"],
+    queryFn: () => fetchLibraryList(),
   });
 
   const ingestMutation = useMutation({
@@ -338,6 +340,10 @@ export function LibraryIngestForm() {
   const activeClip = clips.find((clip) => clip.id === activeId) ?? clips[0];
   const busy = ingestMutation.isPending || jobActive;
   const errorMessage = formError ?? ingestMutation.error?.message ?? null;
+  const derivedPlayerId = resolvePlayerId(
+    player.player_name,
+    libraryQuery.data?.players ?? [],
+  );
 
   const addFiles = (files: FileList | null) => {
     if (busy) {
@@ -392,8 +398,8 @@ export function LibraryIngestForm() {
             Add clips
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Upload licensed, pre-trimmed jumpshot clips for one player. Submit a
-            separate batch for each player.
+            Upload pre-trimmed jumpshot clips for one player. Submit a separate
+            batch for each player.
           </p>
         </div>
 
@@ -428,6 +434,12 @@ export function LibraryIngestForm() {
               </Field>
             ))}
           </div>
+          {derivedPlayerId !== "" ? (
+            <p className="text-sm text-muted">
+              Player ID:{" "}
+              <span className="font-mono text-ink">{derivedPlayerId}</span>
+            </p>
+          ) : null}
           <p className="text-sm text-muted">
             Provide at least one of source URL or provenance.
           </p>

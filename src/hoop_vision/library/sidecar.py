@@ -15,7 +15,6 @@ REQUIRED_FIELDS = (
     "player_name",
     "source_type",
     "shooting_side",
-    "license",
 )
 SHOOTING_SIDES = frozenset({"right", "left"})
 
@@ -32,7 +31,6 @@ class InboxSidecar:
     player_name: str
     source_type: str
     shooting_side: str
-    license: str
     source_url: str
     provenance: str
     lock_cues: LockCues = LockCues()
@@ -70,7 +68,6 @@ def parse_inbox_sidecar(payload: Mapping[str, object], *, folder_player_id: str)
     shooting_side = str(payload["shooting_side"]).strip()
     if shooting_side not in SHOOTING_SIDES:
         raise SidecarError('shooting_side must be "right" or "left"')
-    license_text = _require_nonempty(payload["license"], "license")
     source_url = _optional_text(payload.get("source_url"))
     provenance = _optional_text(payload.get("provenance"))
     if not source_url and not provenance:
@@ -84,7 +81,6 @@ def parse_inbox_sidecar(payload: Mapping[str, object], *, folder_player_id: str)
         player_name=player_name,
         source_type=source_type,
         shooting_side=shooting_side,
-        license=license_text,
         source_url=source_url,
         provenance=provenance,
         lock_cues=lock_cues,
