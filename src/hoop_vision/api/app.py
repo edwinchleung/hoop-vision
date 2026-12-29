@@ -9,7 +9,8 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 
 from hoop_vision.api.jobs import UploadJobManager
-from hoop_vision.api.library_ingest import parse_library_clips
+from hoop_vision.api.library_ingest import parse_library_clips, parse_library_ranges
+from hoop_vision.api.library_propose import LibraryProposeRequest, inspect_propose_video
 from hoop_vision.api.payloads import (
     catalog_row_payload,
     library_players_payload,
@@ -239,10 +240,17 @@ def create_app() -> FastAPI:
         source_url: Annotated[str, Form()] = "",
         provenance: Annotated[str, Form()] = "",
         clips: Annotated[str, Form()] = "",
+        ranges: Annotated[str, Form()] = "",
     ) -> dict[str, object]:
         """Validate uploaded library clips and queue a single-flight ingest job."""
         videos = [(file.filename or "", await file.read()) for file in files or []]
         try:
+            if ranges.strip() and clips.strip():
+                raise LibraryUploadError("send either clips or ranges, not both")
+            if ranges.strip():
+                upload_clips = parse_library_ranges(videos, ranges)
+            else:
+                upload_clips = parse_library_clips(videos, clips)
             request = LibraryUploadRequest(
                 player_id=player_id,
                 player_name=player_name,
@@ -250,7 +258,7 @@ def create_app() -> FastAPI:
                 shooting_side=shooting_side,
                 source_url=source_url,
                 provenance=provenance,
-                clips=parse_library_clips(videos, clips),
+                clips=upload_clips,
             )
             validate_library_upload(request)
         except LibraryUploadError as exc:
@@ -264,6 +272,65 @@ def create_app() -> FastAPI:
     def get_library_ingest(job_id: str) -> dict[str, object]:
         """Return library ingest job status and result payload."""
         job = jobs.get_library_ingest_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return jobs.job_snapshot(job)
+
+    @app.post("/library/propose-clips", status_code=202)
+    async def create_library_propose(
+        file: Annotated[UploadFile, File()],
+        source_type: Annotated[str, Form()] = "",
+        shooting_side: Annotated[str, Form()] = "",
+        click_x: Annotated[float | None, Form()] = None,
+        click_y: Annotated[float | None, Form()] = None,
+        click_frame: Annotated[int | None, Form()] = None,
+        jersey_number: Annotated[int | None, Form()] = None,
+        team_color: Annotated[str | None, Form()] = None,
+    ) -> dict[str, object]:
+        """Queue a single-flight highlight attempt proposal job."""
+        body = await file.read()
+        filename = file.filename or ""
+        if not filename.lower().endswith(".mp4"):
+            raise HTTPException(status_code=400, detail="clip must be an .mp4 file")
+        if source_type not in SOURCE_TYPES:
+            raise HTTPException(status_code=400, detail="invalid source_type")
+        if shooting_side not in SHOOTING_SIDES:
+            raise HTTPException(status_code=400, detail="invalid shooting_side")
+        try:
+            click_xy = parse_click_xy(click_x, click_y)
+            if click_xy is None:
+                raise LockCueError("click is required")
+            frame_index = parse_click_frame(click_frame)
+            jersey = parse_jersey_number(jersey_number)
+            team = parse_team_color(team_color)
+            inspect_propose_video(body, filename, frame_index)
+        except (LockCueError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        job = jobs.try_start_library_propose(
+            LibraryProposeRequest(
+                video_bytes=body,
+                filename=filename,
+                source_type=source_type,
+                shooting_side=shooting_side,
+                click_xy=click_xy,
+                click_frame=frame_index,
+                jersey_number=jersey,
+                team_color=team,
+            )
+        )
+        if job is None:
+            raise HTTPException(status_code=409, detail="another job is already in progress")
+        return {"job_id": job.job_id, "status": "queued"}
+
+    @app.get("/library/propose-clips")
+    def get_library_propose_collection() -> dict[str, object]:
+        """Reject GET on the propose-clips collection so it is not treated as a player id."""
+        raise HTTPException(status_code=405, detail="method not allowed")
+
+    @app.get("/library/propose-clips/{job_id}")
+    def get_library_propose(job_id: str) -> dict[str, object]:
+        """Return propose-clips job status and result payload."""
+        job = jobs.get_library_propose_job(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="job not found")
         return jobs.job_snapshot(job)

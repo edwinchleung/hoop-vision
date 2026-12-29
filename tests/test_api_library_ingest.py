@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 from httpx import Response
 from starlette.testclient import TestClient
@@ -394,3 +396,119 @@ def test_live_ingest_uses_default_processor_and_reports_clip_failures(
     assert result["clips"][0]["reason"] == "no shooter"
     assert result["players"] == []
     assert result["library_written"] is False
+
+
+def _source_mp4_bytes(tmp_path: Path, frame_count: int = 20) -> bytes:
+    video_path = tmp_path / "highlight.mp4"
+    writer = cv2.VideoWriter(
+        str(video_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        30.0,
+        (64, 64),
+    )
+    for index in range(frame_count):
+        frame = np.zeros((64, 64, 3), dtype=np.uint8)
+        frame[:, :] = (index * 8, 50, 90)
+        writer.write(frame)
+    writer.release()
+    return video_path.read_bytes()
+
+
+def _post_range_ingest(
+    client: TestClient,
+    video: bytes,
+    ranges: list[dict[str, object]],
+    filename: str = "highlight.mp4",
+    extra_files: Sequence[tuple[str, bytes]] = (),
+    **overrides: str | None,
+) -> Response:
+    form = {key: value for key, value in _FORM.items() if key != "player_id"}
+    form["player_id"] = _FORM["player_id"]
+    form["ranges"] = json.dumps(ranges)
+    for key, value in overrides.items():
+        if value is None:
+            form.pop(key, None)
+        else:
+            form[key] = value
+    files = [("files", (filename, video, "video/mp4"))]
+    files.extend(("files", (name, body, "video/mp4")) for name, body in extra_files)
+    return client.post("/library/ingest", data=form, files=files)
+
+
+def test_range_ingest_writes_one_inbox_pair_per_range(
+    client: TestClient, data_root: Path, tmp_path: Path
+) -> None:
+    """Range ingest cuts the source once per range and writes inbox pairs."""
+    video = _source_mp4_bytes(tmp_path, frame_count=20)
+    finished = _finish_ingest(
+        client,
+        _post_range_ingest(
+            client,
+            video,
+            [
+                {"start_frame": 2, "end_frame": 8, "click_x": 10, "click_y": 20, "click_frame": 5},
+                {"start_frame": 10, "end_frame": 16},
+            ],
+        ),
+    )
+
+    assert finished["status"] == "succeeded"
+    assert finished["result"]["accepted"] == 2
+    player_dir = data_root / "inbox" / "tatum"
+    first = load_inbox_sidecar(player_dir / "highlight-1.json", folder_player_id="tatum")
+    second = load_inbox_sidecar(player_dir / "highlight-2.json", folder_player_id="tatum")
+    assert (player_dir / "highlight-1.mp4").is_file()
+    assert (player_dir / "highlight-2.mp4").is_file()
+    assert first.lock_cues.click_xy == (10.0, 20.0)
+    assert first.lock_cues.click_frame == 3
+    assert second.lock_cues.click_xy is None
+    written = json.loads((player_dir / "highlight-1.json").read_text(encoding="utf-8"))
+    assert "license" not in written
+
+
+def test_range_ingest_derives_player_id_from_name(
+    client: TestClient, data_root: Path, tmp_path: Path
+) -> None:
+    """Range ingest still derives player_id from player_name when omitted."""
+    video = _source_mp4_bytes(tmp_path, frame_count=12)
+    finished = _finish_ingest(
+        client,
+        _post_range_ingest(
+            client,
+            video,
+            [{"start_frame": 0, "end_frame": 5}],
+            player_id=None,
+        ),
+    )
+
+    assert finished["status"] == "succeeded"
+    assert finished["result"]["clips"][0]["player_id"] == "jayson-tatum"
+    sidecar = load_inbox_sidecar(
+        data_root / "inbox" / "jayson-tatum" / "highlight-1.json",
+        folder_player_id="jayson-tatum",
+    )
+    assert sidecar.player_id == "jayson-tatum"
+
+
+def test_empty_ranges_returns_400(client: TestClient, data_root: Path, tmp_path: Path) -> None:
+    """An empty ranges array is rejected before any inbox write."""
+    response = _post_range_ingest(client, _source_mp4_bytes(tmp_path), [])
+
+    assert response.status_code == 400
+    assert not (data_root / "inbox").exists()
+
+
+def test_ranges_with_multiple_files_returns_400(
+    client: TestClient, data_root: Path, tmp_path: Path
+) -> None:
+    """Range ingest requires exactly one source file."""
+    video = _source_mp4_bytes(tmp_path)
+    response = _post_range_ingest(
+        client,
+        video,
+        [{"start_frame": 0, "end_frame": 4}],
+        extra_files=(("other.mp4", video),),
+    )
+
+    assert response.status_code == 400
+    assert not (data_root / "inbox").exists()

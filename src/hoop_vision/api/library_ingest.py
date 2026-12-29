@@ -22,6 +22,7 @@ from hoop_vision.library.upload import (
     LibraryUploadClip,
     LibraryUploadError,
     LibraryUploadRequest,
+    clips_from_source_ranges,
     ingest_library_upload,
     pair_library_upload_clips,
 )
@@ -29,6 +30,25 @@ from hoop_vision.match.build import LibraryClip
 from hoop_vision.shot.features import analyze_shot, write_shot_features
 
 _MIRRORED_JOINTS = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15)
+
+
+def parse_library_ranges(
+    videos: Sequence[tuple[str, bytes]],
+    ranges_json: str,
+) -> tuple[LibraryUploadClip, ...]:
+    """Cut exactly one source video into clips for each ranges entry."""
+    if len(videos) != 1:
+        raise LibraryUploadError("range ingest requires exactly one uploaded file")
+    try:
+        ranges = json.loads(ranges_json)
+    except json.JSONDecodeError as exc:
+        raise LibraryUploadError("ranges must be valid JSON") from exc
+    if not isinstance(ranges, list):
+        raise LibraryUploadError("ranges must be a JSON array")
+    if not ranges:
+        raise LibraryUploadError("ranges must contain at least one clip")
+    filename, video_bytes = videos[0]
+    return clips_from_source_ranges(filename, video_bytes, ranges)
 
 
 def parse_library_clips(

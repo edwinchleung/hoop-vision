@@ -1,0 +1,221 @@
+"""Scene cuts, attempt windows, OpenCV range cuts, and source duration limits."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from hoop_vision.library.split import (
+    MAX_SOURCE_SECONDS,
+    attempt_windows,
+    cut_video_range,
+    remap_click_frame,
+    require_source_duration,
+    scene_cut_frames,
+    scene_ranges,
+    source_duration_seconds,
+)
+from hoop_vision.pose.extract import read_video_frames
+
+JOINT_COUNT = 17
+FPS = 30.0
+PAD = 12  # max(3, round(0.4 * 30))
+RIGHT_SHOULDER, RIGHT_WRIST = 6, 10
+RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE = 12, 14, 16
+
+
+def _solid_frames(count: int, value: int, size: int = 16) -> list[np.ndarray]:
+    frame = np.full((size, size, 3), value, dtype=np.uint8)
+    return [frame.copy() for _ in range(count)]
+
+
+def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
+    height, width = frames[0].shape[:2]
+    writer = cv2.VideoWriter(
+        str(path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+    for frame in frames:
+        writer.write(frame)
+    writer.release()
+
+
+def jumpshot_keypoints_2d(
+    frame_count: int = 20,
+    dip: int = 4,
+    set_frame: int = 10,
+    release: int = 14,
+) -> np.ndarray:
+    """Return a right-side COCO-17 jump-shot clip with known dip, set, and release."""
+    joints = np.zeros((frame_count, JOINT_COUNT, 2), dtype=np.float64)
+    wrist_y = np.full(frame_count, 95.0)
+    knee_flex = np.zeros(frame_count)
+    for t in range(frame_count):
+        if t <= dip:
+            knee_flex[t] = t / max(dip, 1)
+            wrist_y[t] = 95.0 - 2.0 * t
+        else:
+            knee_flex[t] = max(0.0, 1.0 - (t - dip) / 6.0)
+        if dip < t <= set_frame:
+            span = max(set_frame - dip, 1)
+            wrist_y[t] = 85.0 - 50.0 * (t - dip) / span
+        elif set_frame < t <= set_frame + 2:
+            wrist_y[t] = 40.0
+        elif set_frame + 2 < t <= release:
+            span = max(release - (set_frame + 2), 1)
+            wrist_y[t] = 40.0 - 22.0 * (t - (set_frame + 2)) / span
+        elif t > release:
+            wrist_y[t] = 18.0 + 6.0 * (t - release)
+    knee_flex[dip] = 1.0
+    wrist_y[set_frame] = 35.0
+    wrist_y[release] = 18.0
+    if set_frame + 1 < frame_count:
+        wrist_y[set_frame + 1] = 40.0
+
+    for t in range(frame_count):
+        joints[t, RIGHT_SHOULDER] = (80.0, 50.0)
+        joints[t, RIGHT_HIP] = (72.0, 100.0 + 12.0 * float(knee_flex[t]))
+        joints[t, RIGHT_KNEE] = (72.0 + 22.0 * float(knee_flex[t]), 140.0)
+        joints[t, RIGHT_ANKLE] = (80.0, 180.0)
+        joints[t, RIGHT_WRIST] = (90.0, float(wrist_y[t]))
+    return joints
+
+
+def _two_attempt_track() -> np.ndarray:
+    """Two dip-set-release cycles far enough apart that padded windows stay separate."""
+    first = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    gap = np.stack([first[-1]] * 20)
+    second = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    return np.concatenate([first, gap, second], axis=0)
+
+
+def test_max_source_seconds_is_five_minutes() -> None:
+    assert MAX_SOURCE_SECONDS == 300
+
+
+def test_identical_frames_produce_no_cuts() -> None:
+    assert scene_cut_frames(_solid_frames(6, 0)) == []
+
+
+def test_fewer_than_two_frames_produce_no_cuts() -> None:
+    assert scene_cut_frames([]) == []
+    assert scene_cut_frames(_solid_frames(1, 255)) == []
+
+
+def test_black_to_white_cut_is_first_frame_of_new_scene() -> None:
+    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
+    assert scene_cut_frames(frames) == [4]
+
+
+def test_scene_ranges_cover_inclusive_spans() -> None:
+    assert scene_ranges(10, [4, 7]) == [(0, 3), (4, 6), (7, 9)]
+    assert scene_ranges(5, []) == [(0, 4)]
+    assert scene_ranges(1, []) == [(0, 0)]
+    assert scene_ranges(0, []) == []
+
+
+def test_two_dip_set_release_cycles_produce_two_windows() -> None:
+    track = _two_attempt_track()
+    windows = attempt_windows(
+        track,
+        "right",
+        fps=FPS,
+        scene_start=0,
+        scene_end=track.shape[0] - 1,
+    )
+    # first: dip 4 / release 12 → [0, 24]; second starts at 40: dip 44 / release 52 → [32, 59]
+    assert windows == [(0, 24), (32, 59)]
+
+
+def test_attempt_windows_are_clamped_to_the_scene() -> None:
+    track = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    windows = attempt_windows(
+        track,
+        "right",
+        fps=FPS,
+        scene_start=100,
+        scene_end=119,
+    )
+    assert windows == [(100, 119)]
+
+
+def test_overlapping_attempt_windows_are_merged() -> None:
+    first = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    second = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    track = np.concatenate([first, second], axis=0)
+    windows = attempt_windows(
+        track,
+        "right",
+        fps=FPS,
+        scene_start=0,
+        scene_end=track.shape[0] - 1,
+    )
+    assert windows == [(0, 39)]
+
+
+def test_no_attempt_returns_empty_windows() -> None:
+    standing = np.stack([jumpshot_keypoints_2d()[0]] * 20)
+    assert attempt_windows(standing, "right", fps=FPS, scene_start=0, scene_end=19) == []
+
+
+def test_remap_click_frame_subtracts_range_start() -> None:
+    assert remap_click_frame(15, 10, 40) == 5
+    assert remap_click_frame(10, 10, 40) == 0
+    assert remap_click_frame(40, 10, 40) == 30
+
+
+def test_remap_click_frame_rejects_click_outside_range() -> None:
+    with pytest.raises(ValueError):
+        remap_click_frame(9, 10, 40)
+    with pytest.raises(ValueError):
+        remap_click_frame(41, 10, 40)
+
+
+def test_cut_video_range_writes_inclusive_frame_count(tmp_path: Path) -> None:
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    frames = []
+    for index in range(8):
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        frame[:, :] = (index * 20, 40, 80)
+        frames.append(frame)
+    _write_mp4(source, frames)
+
+    written = cut_video_range(source, 2, 5, dest)
+
+    assert written == 4
+    cut_frames, _fps = read_video_frames(dest)
+    assert len(cut_frames) == 4
+
+
+def test_cut_video_range_rejects_empty_or_out_of_range(tmp_path: Path) -> None:
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    _write_mp4(source, _solid_frames(5, 30, size=32))
+
+    with pytest.raises(ValueError):
+        cut_video_range(source, 3, 2, dest)
+    with pytest.raises(ValueError):
+        cut_video_range(source, 0, 5, dest)
+    with pytest.raises(ValueError):
+        cut_video_range(tmp_path / "missing.mp4", 0, 1, dest)
+
+
+def test_source_longer_than_five_minutes_is_rejected() -> None:
+    fps = 30.0
+    frame_count = int(MAX_SOURCE_SECONDS * fps) + 1
+    assert source_duration_seconds(frame_count, fps) > MAX_SOURCE_SECONDS
+    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+        require_source_duration(frame_count, fps)
+
+
+def test_source_of_exactly_five_minutes_is_allowed() -> None:
+    fps = 30.0
+    frame_count = int(MAX_SOURCE_SECONDS * fps)
+    require_source_duration(frame_count, fps)
+    assert source_duration_seconds(frame_count, fps) == MAX_SOURCE_SECONDS

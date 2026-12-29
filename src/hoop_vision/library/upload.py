@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -20,6 +21,8 @@ from hoop_vision.library.ingest import (
 from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger
 from hoop_vision.library.player_id import load_library_players, resolve_player_id
 from hoop_vision.library.sidecar import InboxSidecar, parse_inbox_sidecar
+from hoop_vision.library.split import cut_video_range, remap_click_frame, require_source_duration
+from hoop_vision.pose.extract import read_video_frames
 from hoop_vision.versioning import PIPELINE_VERSION
 
 _UNSAFE_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
@@ -63,6 +66,56 @@ class LibraryUploadResult:
 
     report: IngestReport
     video_paths: tuple[Path, ...]
+
+
+def clips_from_source_ranges(
+    filename: str,
+    video_bytes: bytes,
+    ranges: Sequence[Mapping[str, object]],
+) -> tuple[LibraryUploadClip, ...]:
+    """Cut one source video into inbox clips for each inclusive range."""
+    if not video_bytes:
+        raise LibraryUploadError("library upload requires at least one clip")
+    if not ranges:
+        raise LibraryUploadError("ranges must contain at least one clip")
+    stem = _clip_stem(filename)
+    suffix = Path(filename).suffix or ".mp4"
+    with tempfile.TemporaryDirectory() as tmp:
+        source_path = Path(tmp) / f"source{suffix}"
+        source_path.write_bytes(video_bytes)
+        try:
+            frames, fps = read_video_frames(source_path)
+            require_source_duration(len(frames), fps)
+        except (FileNotFoundError, ValueError) as exc:
+            raise LibraryUploadError(str(exc) if str(exc) else "video is unreadable") from exc
+        frame_count = len(frames)
+        clips: list[LibraryUploadClip] = []
+        for index, raw_range in enumerate(ranges, start=1):
+            start_frame, end_frame, cues = _parse_range(raw_range, frame_count)
+            dest_path = Path(tmp) / f"{stem}-{index}.mp4"
+            try:
+                cut_video_range(source_path, start_frame, end_frame, dest_path)
+            except ValueError as exc:
+                raise LibraryUploadError(str(exc)) from exc
+            click_x, click_y = cues.click_xy if cues.click_xy is not None else (None, None)
+            click_frame = cues.click_frame
+            if cues.click_xy is not None:
+                try:
+                    click_frame = remap_click_frame(cues.click_frame, start_frame, end_frame)
+                except ValueError as exc:
+                    raise LibraryUploadError(str(exc)) from exc
+            clips.append(
+                LibraryUploadClip(
+                    filename=f"{stem}-{index}.mp4",
+                    video_bytes=dest_path.read_bytes(),
+                    click_x=click_x,
+                    click_y=click_y,
+                    click_frame=click_frame,
+                    jersey_number=cues.jersey_number,
+                    team_color=cues.team_color,
+                )
+            )
+    return tuple(clips)
 
 
 def pair_library_upload_clips(
@@ -179,6 +232,31 @@ def ingest_library_upload(
         only_videos=video_paths if uploaded_only else None,
     )
     return LibraryUploadResult(report=report, video_paths=video_paths)
+
+
+def _parse_range(
+    raw_range: Mapping[str, object],
+    frame_count: int,
+) -> tuple[int, int, LockCues]:
+    if not isinstance(raw_range, Mapping):
+        raise LibraryUploadError("each ranges entry must be an object")
+    try:
+        start_frame = _require_frame_index(raw_range.get("start_frame"), "start_frame")
+        end_frame = _require_frame_index(raw_range.get("end_frame"), "end_frame")
+        cues = optional_lock_cues_from_mapping(dict(raw_range))
+    except (TypeError, ValueError) as exc:
+        raise LibraryUploadError(str(exc)) from exc
+    if start_frame > end_frame or end_frame >= frame_count:
+        raise LibraryUploadError("range is empty or out of range")
+    return start_frame, end_frame, cues
+
+
+def _require_frame_index(value: object, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise LibraryUploadError(f"{field} must be an integer")
+    if value < 0:
+        raise LibraryUploadError(f"{field} must be a non-negative integer")
+    return value
 
 
 def _clip_stem(filename: str) -> str:

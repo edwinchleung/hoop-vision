@@ -1,0 +1,194 @@
+"""Highlight scene cuts, attempt windows, OpenCV range export, and click remap."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from hoop_vision.pose.extract import read_video_frames
+from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
+
+MAX_SOURCE_SECONDS = 300
+_MIN_CUT_DIFF = 12.0
+_CUT_MEDIAN_SCALE = 4.0
+_MIN_WINDOW_FRAMES = 3
+
+
+def scene_cut_frames(frames: list[np.ndarray]) -> list[int]:
+    """Return interior cut indices where a new scene starts."""
+    if len(frames) < 2:
+        return []
+    diffs = [
+        float(np.mean(np.abs(_gray(frames[index]) - _gray(frames[index - 1]))))
+        for index in range(1, len(frames))
+    ]
+    threshold = max(_MIN_CUT_DIFF, _CUT_MEDIAN_SCALE * float(np.median(diffs)))
+    return [index for index, diff in enumerate(diffs, start=1) if diff > threshold]
+
+
+def scene_ranges(frame_count: int, cut_frames: list[int]) -> list[tuple[int, int]]:
+    """Return inclusive (start, end) frame ranges covering the clip."""
+    if frame_count <= 0:
+        return []
+    starts = [0, *[cut for cut in cut_frames if 0 < cut < frame_count]]
+    ranges: list[tuple[int, int]] = []
+    for index, start in enumerate(starts):
+        end = (starts[index + 1] - 1) if index + 1 < len(starts) else frame_count - 1
+        ranges.append((start, end))
+    return ranges
+
+
+def attempt_windows(
+    keypoints_2d: np.ndarray,
+    shooting_side: str,
+    *,
+    fps: float,
+    scene_start: int,
+    scene_end: int,
+) -> list[tuple[int, int]]:
+    """Return merged inclusive attempt windows from scene-local 2D joints."""
+    joints = np.asarray(keypoints_2d, dtype=np.float64)
+    if joints.ndim != 3 or joints.shape[2] != 2 or joints.shape[0] < 1:
+        return []
+    side = shooting_joints(shooting_side)
+    knee_angles = _knee_flexion_angles(joints, side)
+    wrist_heights = -joints[:, side["wrist"], 1]
+    shoulder_heights = -joints[:, side["shoulder"], 1]
+    pad = max(3, round(0.4 * fps))
+    windows: list[tuple[int, int]] = []
+    for dip in _local_minima(knee_angles):
+        phases = _set_and_release(wrist_heights, shoulder_heights, dip)
+        if phases is None:
+            continue
+        _set_frame, release = phases
+        dip_abs = scene_start + dip
+        release_abs = scene_start + release
+        start = max(scene_start, dip_abs - pad)
+        end = min(scene_end, release_abs + pad)
+        if end - start + 1 < _MIN_WINDOW_FRAMES:
+            continue
+        windows.append((start, end))
+    return _merge_windows(windows)
+
+
+def cut_video_range(
+    video_path: Path,
+    start_frame: int,
+    end_frame: int,
+    dest_path: Path,
+) -> int:
+    """Write an inclusive frame range to dest_path and return the written count."""
+    source = Path(video_path)
+    try:
+        frames, fps = read_video_frames(source)
+    except (FileNotFoundError, ValueError) as exc:
+        raise ValueError(f"video is unreadable: {source}") from exc
+    if start_frame < 0 or end_frame >= len(frames) or start_frame > end_frame:
+        raise ValueError("cut range is empty or out of range")
+    height, width = frames[0].shape[:2]
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(
+        str(dest),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+    if not writer.isOpened():
+        raise ValueError(f"could not write video: {dest}")
+    written = 0
+    for frame in frames[start_frame : end_frame + 1]:
+        writer.write(frame)
+        written += 1
+    writer.release()
+    return written
+
+
+def remap_click_frame(click_frame: int, start_frame: int, end_frame: int) -> int:
+    """Return the click index relative to an inclusive cut range."""
+    if click_frame < start_frame or click_frame > end_frame:
+        raise ValueError("click_frame is outside the cut range")
+    return click_frame - start_frame
+
+
+def source_duration_seconds(frame_count: int, fps: float) -> float:
+    """Return clip duration in seconds from frame count and fps."""
+    if fps <= 0.0:
+        raise ValueError("fps must be positive")
+    return float(frame_count) / float(fps)
+
+
+def require_source_duration(frame_count: int, fps: float) -> None:
+    """Raise ValueError when the source is longer than 5 minutes."""
+    if source_duration_seconds(frame_count, fps) > MAX_SOURCE_SECONDS:
+        raise ValueError("source video is longer than 5 minutes")
+
+
+def _gray(frame: np.ndarray) -> np.ndarray:
+    array = np.asarray(frame)
+    if array.ndim == 2:
+        return array.astype(np.float64)
+    return cv2.cvtColor(array, cv2.COLOR_BGR2GRAY).astype(np.float64)
+
+
+def _knee_flexion_angles(joints: np.ndarray, side: dict[str, int]) -> np.ndarray:
+    angles = np.empty(joints.shape[0], dtype=np.float64)
+    for t in range(joints.shape[0]):
+        angles[t] = joint_angle_degrees(
+            joints[t, side["hip"]],
+            joints[t, side["knee"]],
+            joints[t, side["ankle"]],
+        )
+    return angles
+
+
+def _local_minima(values: np.ndarray) -> list[int]:
+    last = values.shape[0] - 1
+    if last < 1:
+        return []
+    minima: list[int] = []
+    for index in range(values.shape[0]):
+        left_ok = index == 0 or values[index] < values[index - 1]
+        right_ok = index == last or values[index] < values[index + 1]
+        if left_ok and right_ok:
+            minima.append(index)
+    return minima
+
+
+def _set_and_release(
+    wrist_heights: np.ndarray,
+    shoulder_heights: np.ndarray,
+    dip: int,
+) -> tuple[int, int] | None:
+    last = wrist_heights.shape[0] - 1
+    set_frame: int | None = None
+    for frame in range(dip + 1, wrist_heights.shape[0]):
+        if wrist_heights[frame] <= shoulder_heights[frame]:
+            continue
+        prev_height = wrist_heights[frame - 1]
+        next_height = wrist_heights[frame + 1] if frame < last else -np.inf
+        if wrist_heights[frame] >= prev_height and wrist_heights[frame] >= next_height:
+            set_frame = frame
+            break
+    if set_frame is None:
+        return None
+    release = int(set_frame + np.argmax(wrist_heights[set_frame:]))
+    if not (dip < set_frame <= release):
+        return None
+    return set_frame, release
+
+
+def _merge_windows(windows: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if not windows:
+        return []
+    ordered = sorted(windows, key=lambda item: item[0])
+    merged = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_start, prev_end = merged[-1]
+        if start <= prev_end + 1:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    return merged
