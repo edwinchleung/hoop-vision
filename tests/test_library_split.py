@@ -165,6 +165,34 @@ def test_no_attempt_returns_empty_windows() -> None:
     assert attempt_windows(standing, "right", fps=FPS, scene_start=0, scene_end=19) == []
 
 
+def test_collapsed_knee_joint_keeps_windows_from_measurable_frames() -> None:
+    track = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    expected = attempt_windows(
+        track,
+        "right",
+        fps=FPS,
+        scene_start=0,
+        scene_end=19,
+    )
+    collapsed = track.copy()
+    collapsed[10, RIGHT_KNEE] = collapsed[10, RIGHT_HIP]
+    windows = attempt_windows(
+        collapsed,
+        "right",
+        fps=FPS,
+        scene_start=0,
+        scene_end=19,
+    )
+    assert expected
+    assert windows == expected
+
+
+def test_all_collapsed_knee_joints_return_empty_windows() -> None:
+    track = jumpshot_keypoints_2d(frame_count=20, dip=4, set_frame=8, release=12)
+    track[:, RIGHT_KNEE] = track[:, RIGHT_HIP]
+    assert attempt_windows(track, "right", fps=FPS, scene_start=0, scene_end=19) == []
+
+
 def test_remap_click_frame_subtracts_range_start() -> None:
     assert remap_click_frame(15, 10, 40) == 5
     assert remap_click_frame(10, 10, 40) == 0

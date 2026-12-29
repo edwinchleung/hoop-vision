@@ -21,7 +21,7 @@ from hoop_vision.library.ingest import (
 from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger
 from hoop_vision.library.player_id import load_library_players, resolve_player_id
 from hoop_vision.library.sidecar import InboxSidecar, parse_inbox_sidecar
-from hoop_vision.library.split import cut_video_range, remap_click_frame, require_source_duration
+from hoop_vision.library.split import remap_click_frame, require_source_duration, write_frame_range
 from hoop_vision.pose.extract import read_video_frames
 from hoop_vision.versioning import PIPELINE_VERSION
 
@@ -48,6 +48,15 @@ class LibraryUploadClip:
 
 
 @dataclass(frozen=True, slots=True)
+class LibraryRangeSource:
+    """One highlight plus inclusive ranges to cut after the ingest slot is taken."""
+
+    filename: str
+    video_bytes: bytes
+    ranges: tuple[Mapping[str, object], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class LibraryUploadRequest:
     """Shared player metadata for a batch of uploaded clips."""
 
@@ -58,6 +67,7 @@ class LibraryUploadRequest:
     source_url: str = ""
     provenance: str = ""
     clips: tuple[LibraryUploadClip, ...] = ()
+    range_source: LibraryRangeSource | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +104,7 @@ def clips_from_source_ranges(
             start_frame, end_frame, cues = _parse_range(raw_range, frame_count)
             dest_path = Path(tmp) / f"{stem}-{index}.mp4"
             try:
-                cut_video_range(source_path, start_frame, end_frame, dest_path)
+                write_frame_range(frames, fps, start_frame, end_frame, dest_path)
             except ValueError as exc:
                 raise LibraryUploadError(str(exc)) from exc
             click_x, click_y = cues.click_xy if cues.click_xy is not None else (None, None)
@@ -153,6 +163,27 @@ def pair_library_upload_clips(
 def validate_library_upload(request: LibraryUploadRequest) -> None:
     """Raise LibraryUploadError when the request could not be written to the inbox."""
     _plan_inbox_clips(request, None, None, None)
+
+
+def validate_library_upload_metadata(request: LibraryUploadRequest) -> None:
+    """Raise LibraryUploadError when player fields cannot form a sidecar."""
+    try:
+        resolved = _with_resolved_player_id(request, None)
+        parse_inbox_sidecar(
+            {
+                "player_id": resolved.player_id,
+                "player_name": resolved.player_name,
+                "source_type": resolved.source_type,
+                "shooting_side": resolved.shooting_side,
+                "source_url": resolved.source_url,
+                "provenance": resolved.provenance,
+            },
+            folder_player_id=resolved.player_id,
+        )
+    except LibraryUploadError:
+        raise
+    except ValueError as exc:
+        raise LibraryUploadError(str(exc)) from exc
 
 
 def write_library_inbox_clips(
@@ -220,6 +251,13 @@ def ingest_library_upload(
     uploaded_only: bool = False,
 ) -> LibraryUploadResult:
     """Write inbox clips then run ingest_inbox with the same path overrides."""
+    if request.range_source is not None:
+        source = request.range_source
+        request = replace(
+            request,
+            clips=clips_from_source_ranges(source.filename, source.video_bytes, source.ranges),
+            range_source=None,
+        )
     library = Path(library_root) if library_root is not None else resolve_library_root()
     video_paths = write_library_inbox_clips(request, inbox_root=inbox_root, library_root=library)
     report = ingest_inbox(
@@ -234,10 +272,8 @@ def ingest_library_upload(
     return LibraryUploadResult(report=report, video_paths=video_paths)
 
 
-def _parse_range(
-    raw_range: Mapping[str, object],
-    frame_count: int,
-) -> tuple[int, int, LockCues]:
+def parse_range_fields(raw_range: Mapping[str, object]) -> tuple[int, int, LockCues]:
+    """Return start, end, and lock cues from one ranges entry without decoding."""
     if not isinstance(raw_range, Mapping):
         raise LibraryUploadError("each ranges entry must be an object")
     try:
@@ -246,7 +282,17 @@ def _parse_range(
         cues = optional_lock_cues_from_mapping(dict(raw_range))
     except (TypeError, ValueError) as exc:
         raise LibraryUploadError(str(exc)) from exc
-    if start_frame > end_frame or end_frame >= frame_count:
+    if start_frame > end_frame:
+        raise LibraryUploadError("range is empty or out of range")
+    return start_frame, end_frame, cues
+
+
+def _parse_range(
+    raw_range: Mapping[str, object],
+    frame_count: int,
+) -> tuple[int, int, LockCues]:
+    start_frame, end_frame, cues = parse_range_fields(raw_range)
+    if end_frame >= frame_count:
         raise LibraryUploadError("range is empty or out of range")
     return start_frame, end_frame, cues
 

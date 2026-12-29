@@ -85,7 +85,18 @@ def cut_video_range(
         frames, fps = read_video_frames(source)
     except (FileNotFoundError, ValueError) as exc:
         raise ValueError(f"video is unreadable: {source}") from exc
-    if start_frame < 0 or end_frame >= len(frames) or start_frame > end_frame:
+    return write_frame_range(frames, fps, start_frame, end_frame, dest_path)
+
+
+def write_frame_range(
+    frames: list[np.ndarray],
+    fps: float,
+    start_frame: int,
+    end_frame: int,
+    dest_path: Path,
+) -> int:
+    """Write an inclusive slice of already-decoded frames and return the count."""
+    if not frames or start_frame < 0 or end_frame >= len(frames) or start_frame > end_frame:
         raise ValueError("cut range is empty or out of range")
     height, width = frames[0].shape[:2]
     dest = Path(dest_path)
@@ -134,13 +145,16 @@ def _gray(frame: np.ndarray) -> np.ndarray:
 
 
 def _knee_flexion_angles(joints: np.ndarray, side: dict[str, int]) -> np.ndarray:
-    angles = np.empty(joints.shape[0], dtype=np.float64)
+    angles = np.full(joints.shape[0], np.nan, dtype=np.float64)
     for t in range(joints.shape[0]):
-        angles[t] = joint_angle_degrees(
-            joints[t, side["hip"]],
-            joints[t, side["knee"]],
-            joints[t, side["ankle"]],
-        )
+        try:
+            angles[t] = joint_angle_degrees(
+                joints[t, side["hip"]],
+                joints[t, side["knee"]],
+                joints[t, side["ankle"]],
+            )
+        except ValueError:
+            continue
     return angles
 
 
@@ -150,8 +164,13 @@ def _local_minima(values: np.ndarray) -> list[int]:
         return []
     minima: list[int] = []
     for index in range(values.shape[0]):
-        left_ok = index == 0 or values[index] < values[index - 1]
-        right_ok = index == last or values[index] < values[index + 1]
+        current = values[index]
+        if not np.isfinite(current):
+            continue
+        left_ok = index == 0 or not np.isfinite(values[index - 1]) or current < values[index - 1]
+        right_ok = (
+            index == last or not np.isfinite(values[index + 1]) or current < values[index + 1]
+        )
         if left_ok and right_ok:
             minima.append(index)
     return minima

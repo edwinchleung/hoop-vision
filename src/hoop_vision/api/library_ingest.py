@@ -19,12 +19,13 @@ from hoop_vision.data.records import load_shot, save_shot
 from hoop_vision.data.schema import ShotRecord
 from hoop_vision.library.ingest import InboxProcessClip
 from hoop_vision.library.upload import (
+    LibraryRangeSource,
     LibraryUploadClip,
     LibraryUploadError,
     LibraryUploadRequest,
-    clips_from_source_ranges,
     ingest_library_upload,
     pair_library_upload_clips,
+    parse_range_fields,
 )
 from hoop_vision.match.build import LibraryClip
 from hoop_vision.shot.features import analyze_shot, write_shot_features
@@ -32,11 +33,11 @@ from hoop_vision.shot.features import analyze_shot, write_shot_features
 _MIRRORED_JOINTS = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15)
 
 
-def parse_library_ranges(
+def parse_library_range_source(
     videos: Sequence[tuple[str, bytes]],
     ranges_json: str,
-) -> tuple[LibraryUploadClip, ...]:
-    """Cut exactly one source video into clips for each ranges entry."""
+) -> LibraryRangeSource:
+    """Validate range ingest shape without decoding or cutting the source."""
     if len(videos) != 1:
         raise LibraryUploadError("range ingest requires exactly one uploaded file")
     try:
@@ -48,7 +49,17 @@ def parse_library_ranges(
     if not ranges:
         raise LibraryUploadError("ranges must contain at least one clip")
     filename, video_bytes = videos[0]
-    return clips_from_source_ranges(filename, video_bytes, ranges)
+    if not video_bytes:
+        raise LibraryUploadError("library upload requires at least one clip")
+    if not filename.lower().endswith(".mp4"):
+        raise LibraryUploadError(f"clip {filename!r} must be an .mp4 file")
+    parsed: list[dict[str, object]] = []
+    for raw_range in ranges:
+        if not isinstance(raw_range, dict):
+            raise LibraryUploadError("each ranges entry must be an object")
+        parse_range_fields(raw_range)
+        parsed.append(raw_range)
+    return LibraryRangeSource(filename=filename, video_bytes=video_bytes, ranges=tuple(parsed))
 
 
 def parse_library_clips(

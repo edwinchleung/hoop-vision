@@ -25,8 +25,8 @@ class LibraryProposeRequest:
     team_color: str | None = None
 
 
-def inspect_propose_video(video_bytes: bytes, filename: str, click_frame: int) -> tuple[int, float]:
-    """Decode a propose upload and reject unreadable, empty, long, or out-of-range clicks."""
+def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, float]:
+    """Decode a Library source and reject unreadable, empty, or over-long clips."""
     if not video_bytes:
         raise ValueError("upload is empty")
     suffix = Path(filename).suffix or ".mp4"
@@ -36,15 +36,21 @@ def inspect_propose_video(video_bytes: bytes, filename: str, click_frame: int) -
     try:
         frames, fps = read_video_frames(temp_path)
         require_source_duration(len(frames), fps)
-        if click_frame >= len(frames):
-            raise ValueError(
-                f"click_frame {click_frame} is out of range (clip has {len(frames)} frames)"
-            )
         return len(frames), float(fps)
     except FileNotFoundError as exc:
         raise ValueError("video is unreadable") from exc
     finally:
         temp_path.unlink(missing_ok=True)
+
+
+def inspect_propose_video(video_bytes: bytes, filename: str, click_frame: int) -> tuple[int, float]:
+    """Decode a propose upload and reject unreadable, empty, long, or out-of-range clicks."""
+    frame_count, fps = inspect_library_timing(video_bytes, filename)
+    if click_frame >= frame_count:
+        raise ValueError(
+            f"click_frame {click_frame} is out of range (clip has {frame_count} frames)"
+        )
+    return frame_count, fps
 
 
 def run_library_propose(request: LibraryProposeRequest) -> dict[str, object]:

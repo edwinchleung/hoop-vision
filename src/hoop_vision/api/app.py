@@ -9,8 +9,12 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 
 from hoop_vision.api.jobs import UploadJobManager
-from hoop_vision.api.library_ingest import parse_library_clips, parse_library_ranges
-from hoop_vision.api.library_propose import LibraryProposeRequest, inspect_propose_video
+from hoop_vision.api.library_ingest import parse_library_clips, parse_library_range_source
+from hoop_vision.api.library_propose import (
+    LibraryProposeRequest,
+    inspect_library_timing,
+    inspect_propose_video,
+)
 from hoop_vision.api.payloads import (
     catalog_row_payload,
     library_players_payload,
@@ -40,6 +44,7 @@ from hoop_vision.library.upload import (
     LibraryUploadError,
     LibraryUploadRequest,
     validate_library_upload,
+    validate_library_upload_metadata,
 )
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.pose.extract import pose_weights_path, resolve_pose_device
@@ -248,19 +253,27 @@ def create_app() -> FastAPI:
             if ranges.strip() and clips.strip():
                 raise LibraryUploadError("send either clips or ranges, not both")
             if ranges.strip():
-                upload_clips = parse_library_ranges(videos, ranges)
+                request = LibraryUploadRequest(
+                    player_id=player_id,
+                    player_name=player_name,
+                    source_type=source_type,
+                    shooting_side=shooting_side,
+                    source_url=source_url,
+                    provenance=provenance,
+                    range_source=parse_library_range_source(videos, ranges),
+                )
+                validate_library_upload_metadata(request)
             else:
-                upload_clips = parse_library_clips(videos, clips)
-            request = LibraryUploadRequest(
-                player_id=player_id,
-                player_name=player_name,
-                source_type=source_type,
-                shooting_side=shooting_side,
-                source_url=source_url,
-                provenance=provenance,
-                clips=upload_clips,
-            )
-            validate_library_upload(request)
+                request = LibraryUploadRequest(
+                    player_id=player_id,
+                    player_name=player_name,
+                    source_type=source_type,
+                    shooting_side=shooting_side,
+                    source_url=source_url,
+                    provenance=provenance,
+                    clips=parse_library_clips(videos, clips),
+                )
+                validate_library_upload(request)
         except LibraryUploadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         job = jobs.try_start_library_ingest(request)
@@ -275,6 +288,16 @@ def create_app() -> FastAPI:
         if job is None:
             raise HTTPException(status_code=404, detail="job not found")
         return jobs.job_snapshot(job)
+
+    @app.post("/library/timing")
+    async def library_timing(file: Annotated[UploadFile, File()]) -> dict[str, object]:
+        """Return fps and frame count for a Library highlight of at most 5 minutes."""
+        body = await file.read()
+        try:
+            frame_count, fps = inspect_library_timing(body, file.filename or "clip.mp4")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"fps": fps, "frame_count": frame_count}
 
     @app.post("/library/propose-clips", status_code=202)
     async def create_library_propose(

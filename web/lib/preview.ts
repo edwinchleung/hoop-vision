@@ -10,31 +10,32 @@ export type ClipTiming = {
   frameCount: number;
 };
 
-function parsePositiveHeader(value: string | null): number | null {
-  if (value === null || value.trim() === "") {
-    return null;
+async function readApiError(response: Response, fallback: string): Promise<string> {
+  const text = await response.text();
+  try {
+    const body = JSON.parse(text) as { detail?: unknown };
+    if (typeof body.detail === "string" && body.detail.trim() !== "") {
+      return body.detail;
+    }
+  } catch {
+    // Keep the raw body when the API did not return JSON.
   }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-  return parsed;
+  return text || fallback;
 }
 
-/** Read fps and frame count from `/api/preview` without keeping the JPEG. */
+/** Read fps and frame count from `/api/library/timing` for a Library highlight. */
 export async function fetchClipTiming(file: File): Promise<ClipTiming> {
   const form = new FormData();
   form.append("file", file, file.name);
-  form.append("frame", "0");
-  const response = await fetch("/api/preview", { method: "POST", body: form });
+  const response = await fetch("/api/library/timing", { method: "POST", body: form });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(detail || "Preview unavailable for this clip.");
+    throw new Error(await readApiError(response, "Preview unavailable for this clip."));
   }
-  await response.blob();
-  const fps = parsePositiveHeader(response.headers.get("x-fps"));
-  const frameCount = parsePositiveHeader(response.headers.get("x-frame-count"));
-  if (fps === null || frameCount === null) {
+  const body = (await response.json()) as { fps?: unknown; frame_count?: unknown };
+  const fps = typeof body.fps === "number" ? body.fps : Number(body.fps);
+  const frameCount =
+    typeof body.frame_count === "number" ? body.frame_count : Number(body.frame_count);
+  if (!Number.isFinite(fps) || fps <= 0 || !Number.isFinite(frameCount) || frameCount <= 0) {
     throw new Error("Preview metadata missing fps or frame count.");
   }
   return { fps, frameCount: Math.round(frameCount) };

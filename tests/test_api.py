@@ -211,8 +211,7 @@ def test_shot_detail_returns_fixture_match(client: TestClient) -> None:
     assert body["match"]["upper_distance"] is not None
 
 
-def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None:
-    """POST /preview returns a JPEG for a readable uploaded clip."""
+def _tiny_preview_mp4(tmp_path: Path) -> bytes:
     import cv2
     import numpy as np
 
@@ -227,16 +226,76 @@ def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None
     frame[:, :] = (30, 60, 90)
     writer.write(frame)
     writer.release()
+    return video_path.read_bytes()
 
+
+def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None:
+    """POST /preview returns a JPEG for a readable uploaded clip."""
     response = client.post(
         "/preview",
-        files={"file": ("frame0.mp4", video_path.read_bytes(), "video/mp4")},
+        files={"file": ("frame0.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
     )
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
     assert response.headers.get("x-frame-count") == "1"
     assert float(response.headers.get("x-fps") or "0") == 30.0
     assert len(response.content) > 50
+
+
+def test_library_timing_returns_fps_and_frame_count(client: TestClient, tmp_path: Path) -> None:
+    """POST /library/timing returns fps and frame count for a short highlight."""
+    response = client.post(
+        "/library/timing",
+        files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"fps": 30.0, "frame_count": 1}
+
+
+def test_library_timing_rejects_source_longer_than_five_minutes(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /library/timing rejects a Library source longer than 5 minutes."""
+    import numpy as np
+
+    from hoop_vision.library.split import MAX_SOURCE_SECONDS
+
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    overlong = [frame] * (int(MAX_SOURCE_SECONDS * 30.0) + 1)
+
+    def fake_read(_path: Path) -> tuple[list[object], float]:
+        return overlong, 30.0
+
+    monkeypatch.setattr("hoop_vision.api.library_propose.read_video_frames", fake_read)
+    response = client.post(
+        "/library/timing",
+        files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "source video is longer than 5 minutes"
+
+
+def test_preview_allows_source_longer_than_five_minutes(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Creator POST /preview stays uncapped when a clip is longer than 5 minutes."""
+    import numpy as np
+
+    from hoop_vision.library.split import MAX_SOURCE_SECONDS
+
+    frame = np.zeros((8, 8, 3), dtype=np.uint8)
+    overlong = [frame] * (int(MAX_SOURCE_SECONDS * 30.0) + 1)
+
+    def fake_read(_path: Path) -> tuple[list[object], float]:
+        return overlong, 30.0
+
+    monkeypatch.setattr("hoop_vision.api.preview.read_video_frames", fake_read)
+    response = client.post(
+        "/preview",
+        files={"file": ("creator.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
+    )
+    assert response.status_code == 200
+    assert response.headers.get("x-frame-count") == str(len(overlong))
 
 
 def test_concurrent_upload_returns_409(

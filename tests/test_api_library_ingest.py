@@ -512,3 +512,30 @@ def test_ranges_with_multiple_files_returns_400(
 
     assert response.status_code == 400
     assert not (data_root / "inbox").exists()
+
+
+def test_range_ingest_busy_slot_returns_409_without_cutting(
+    client: TestClient, data_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A busy work slot returns 409 before any range decode or OpenCV cut."""
+    held, started, release = _held(process_upload)
+    monkeypatch.setattr("hoop_vision.api.jobs.process_upload", held)
+
+    def fail_if_cut(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("range ingest must not cut before taking the work slot")
+
+    monkeypatch.setattr("hoop_vision.library.upload.clips_from_source_ranges", fail_if_cut)
+
+    upload = _post_upload(client)
+    assert upload.status_code == 202
+    assert started.wait(timeout=5.0)
+    response = _post_range_ingest(
+        client,
+        b"not-a-video",
+        [{"start_frame": 0, "end_frame": 4}],
+    )
+    assert response.status_code == 409
+    assert not (data_root / "inbox").exists()
+
+    release.set()
+    assert _poll(client, f"/uploads/{upload.json()['job_id']}")["status"] == "succeeded"
