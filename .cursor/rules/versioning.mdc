@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## Package SemVer
 
-- `pyproject.toml` / `hoop_vision.__version__` follow SemVer (`MAJOR.MINOR.PATCH`). Current package version is `0.7.0`.
+- `pyproject.toml` / `hoop_vision.__version__` follow SemVer (`MAJOR.MINOR.PATCH`). Current package version is `0.7.1`.
 - User-visible behavior changes bump MINOR or MAJOR; fixes bump PATCH.
 - Package version and `PIPELINE_VERSION` are separate stamps. Current `PIPELINE_VERSION` is `0.5.0`. Do not retcon package SemVer to match the pipeline stamp.
 - `SCHEMA_VERSION` is integer `1`.

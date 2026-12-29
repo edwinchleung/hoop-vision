@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — 2026-12-29
+
+Package version `0.7.1`. Pipeline version remains `0.5.0`. Library timing, Find shots, range cuts, ingest, Creator preview, shooter lock, and pose stream video decode instead of loading every BGR frame into RAM. A 5-minute Library source no longer requires holding the full highlight in memory. Source highlights stay capped at 5 minutes. HoopVision does not download footage.
+
 ## 0.7.0 — 2026-12-29
 
 Package version `0.7.0`. Pipeline version remains `0.5.0`. Library ingest derives `player_id` from the player name and no longer requires a license. The Library page is a highlight clip editor: click the shooter, Find shots, adjust ranges, click-lock each clip, and ingest the kept ranges. `POST /library/propose-clips` proposes attempt windows. CLI inbox ingest still takes already-trimmed clips with sidecar `player_id`. Source highlights are capped at 5 minutes. HoopVision does not download footage.

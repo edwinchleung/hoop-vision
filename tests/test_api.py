@@ -242,6 +242,16 @@ def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None
     assert len(response.content) > 50
 
 
+def _fail_if_read_video_frames(monkeypatch: pytest.MonkeyPatch, *modules: object) -> None:
+    def fail_read(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("production path must not call read_video_frames")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.read_video_frames", fail_read)
+    for module in modules:
+        if hasattr(module, "read_video_frames"):
+            monkeypatch.setattr(module, "read_video_frames", fail_read)
+
+
 def test_library_timing_returns_fps_and_frame_count(client: TestClient, tmp_path: Path) -> None:
     """POST /library/timing returns fps and frame count for a short highlight."""
     response = client.post(
@@ -250,6 +260,37 @@ def test_library_timing_returns_fps_and_frame_count(client: TestClient, tmp_path
     )
     assert response.status_code == 200
     assert response.json() == {"fps": 30.0, "frame_count": 1}
+
+
+def test_library_timing_streams_without_storing_frames(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /library/timing counts frames without storing a decoded frame list."""
+    import hoop_vision.api.library_propose as library_propose_mod
+
+    _fail_if_read_video_frames(monkeypatch, library_propose_mod)
+    response = client.post(
+        "/library/timing",
+        files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"fps": 30.0, "frame_count": 1}
+
+
+def test_preview_streams_without_storing_frames(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /preview returns a JPEG without storing a decoded frame list."""
+    import hoop_vision.api.preview as preview_mod
+
+    _fail_if_read_video_frames(monkeypatch, preview_mod)
+    response = client.post(
+        "/preview",
+        files={"file": ("frame0.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers.get("x-frame-count") == "1"
 
 
 def test_library_timing_rejects_source_longer_than_five_minutes(
