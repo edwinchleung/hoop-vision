@@ -49,10 +49,11 @@ def load_inbox_sidecar(path: Path, *, folder_player_id: str) -> InboxSidecar:
         raise SidecarError(f"sidecar is not valid JSON: {sidecar_path}") from exc
     if not isinstance(payload, Mapping):
         raise SidecarError("sidecar must be a JSON object")
-    return _sidecar_from_mapping(payload, folder_player_id=folder_player_id)
+    return parse_inbox_sidecar(payload, folder_player_id=folder_player_id)
 
 
-def _sidecar_from_mapping(payload: Mapping[str, object], *, folder_player_id: str) -> InboxSidecar:
+def parse_inbox_sidecar(payload: Mapping[str, object], *, folder_player_id: str) -> InboxSidecar:
+    """Validate sidecar fields; player_id must match the inbox folder name."""
     missing = [key for key in REQUIRED_FIELDS if key not in payload]
     if missing:
         raise SidecarError(f"sidecar missing fields: {missing}")
