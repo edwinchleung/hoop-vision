@@ -206,7 +206,7 @@ def create_app() -> FastAPI:
         body = await file.read()
         try:
             frame_index = parse_click_frame(frame)
-            jpeg, frame_count = jpeg_from_video_bytes(
+            jpeg, frame_count, fps = jpeg_from_video_bytes(
                 body,
                 filename=file.filename or "clip.mp4",
                 frame_index=frame_index,
@@ -218,7 +218,7 @@ def create_app() -> FastAPI:
         return Response(
             content=jpeg,
             media_type="image/jpeg",
-            headers={"X-Frame-Count": str(frame_count)},
+            headers={"X-Frame-Count": str(frame_count), "X-Fps": str(fps)},
         )
 
     @app.get("/library")

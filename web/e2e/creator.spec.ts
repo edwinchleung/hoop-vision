@@ -291,6 +291,23 @@ test.describe("Creator fixture parity", () => {
     const selectedClip = page.getByText("Selected: ingest-star.mp4");
     await expect(selectedClip).toBeVisible();
 
+    const video = page.locator("video");
+    await expect(video).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(async () =>
+        video.evaluate((element) => (element as HTMLVideoElement).videoWidth),
+      )
+      .toBeGreaterThan(0);
+
+    const shooter = page.getByLabel("Click the shooter on the video");
+    await expect(shooter).toBeVisible();
+    await shooter.click({ position: { x: 120, y: 90 } });
+
+    await page.getByRole("button", { name: "Find shots" }).click();
+    await expect(page.getByText("Clip 1:")).toBeVisible({ timeout: 30_000 });
+
+    await shooter.click({ position: { x: 120, y: 90 } });
+
     const ingestButton = page.getByRole("button", { name: "Ingest clips" });
     await ingestButton.click();
 

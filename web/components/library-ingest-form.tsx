@@ -3,22 +3,34 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { LockPreview } from "@/components/lock-preview";
+import { ClipRangeList } from "@/components/clip-range-list";
+import { ClipTimeline } from "@/components/clip-timeline";
+import { ClipVideoStage } from "@/components/clip-video-stage";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Surface } from "@/components/ui/surface";
 import type { NaturalPoint } from "@/lib/click-map";
+import {
+  addClipRange,
+  clampRange,
+  defaultAddedRange,
+  deleteClipRange,
+  rangesMissingClick,
+  type EditableClipRange,
+} from "@/lib/clip-ranges";
 import { fetchLibraryList, fetchStatus } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import {
   LibraryIngestJobSchema,
+  LibraryProposeJobSchema,
   type LibraryIngestJob,
   type LibraryIngestResult,
+  type LibraryProposeJob,
 } from "@/lib/contracts";
 import { resolvePlayerId } from "@/lib/player-id";
-import { fetchPreview, type PreviewFrame } from "@/lib/preview";
+import { fetchClipTiming } from "@/lib/preview";
 
 type SourceType = "broadcast" | "phone";
 type ShootingSide = "right" | "left";
@@ -50,45 +62,36 @@ const EMPTY_PLAYER: PlayerFields = {
 const INPUT_CLASS =
   "min-h-10 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
-type SelectedClip = {
+const BUSY_CONFLICT =
+  "Another upload or ingest is already running. Wait for it to finish.";
+
+type SourceClick = NaturalPoint & { frame: number };
+
+type TimingState =
+  | { status: "loading" }
+  | { status: "ready"; fps: number; frameCount: number }
+  | { status: "error"; message: string };
+
+type HighlightSource = {
   id: number;
   file: File;
+  objectUrl: string;
+  timing: TimingState;
+  sourceClick: SourceClick | null;
+  ranges: EditableClipRange[];
+  selectedRangeId: number | null;
   frameIndex: number;
-  click: NaturalPoint | null;
-  jerseyNumber: string;
-  teamColor: string;
 };
 
-type ClipCues = {
-  click_x?: number;
-  click_y?: number;
-  click_frame?: number;
+type RangePayload = {
+  start_frame: number;
+  end_frame: number;
+  click_x: number;
+  click_y: number;
+  click_frame: number;
   jersey_number?: number;
   team_color?: string;
 };
-
-type PreviewState =
-  | { status: "loading" }
-  | ({ status: "ready" } & PreviewFrame)
-  | { status: "error"; message: string };
-
-function clipCues(clip: SelectedClip): ClipCues {
-  const cues: ClipCues = {};
-  if (clip.click) {
-    cues.click_x = clip.click.x;
-    cues.click_y = clip.click.y;
-    cues.click_frame = clip.frameIndex;
-  }
-  const jersey = clip.jerseyNumber.trim();
-  if (jersey !== "") {
-    cues.jersey_number = Number(jersey);
-  }
-  const teamColor = clip.teamColor.trim();
-  if (teamColor !== "") {
-    cues.team_color = teamColor;
-  }
-  return cues;
-}
 
 function missingPlayerField(player: PlayerFields): string | null {
   const missing = PLAYER_FIELDS.find(
@@ -103,50 +106,104 @@ function missingPlayerField(player: PlayerFields): string | null {
   return null;
 }
 
-async function startIngest(input: {
-  player: PlayerFields;
-  sourceType: SourceType;
-  shootingSide: ShootingSide;
-  clips: SelectedClip[];
-}): Promise<string> {
-  const form = new FormData();
-  for (const clip of input.clips) {
-    form.append("files", clip.file, clip.file.name);
+function rangePayload(range: EditableClipRange): RangePayload | null {
+  if (!range.click) {
+    return null;
   }
-  for (const { name } of PLAYER_FIELDS) {
-    form.append(name, input.player[name].trim());
+  const payload: RangePayload = {
+    start_frame: range.startFrame,
+    end_frame: range.endFrame,
+    click_x: range.click.x,
+    click_y: range.click.y,
+    click_frame: range.click.frame,
+  };
+  const jersey = range.jerseyNumber.trim();
+  if (jersey !== "") {
+    payload.jersey_number = Number(jersey);
   }
-  form.append("source_type", input.sourceType);
-  form.append("shooting_side", input.shootingSide);
-  form.append("clips", JSON.stringify(input.clips.map(clipCues)));
+  const teamColor = range.teamColor.trim();
+  if (teamColor !== "") {
+    payload.team_color = teamColor;
+  }
+  return payload;
+}
 
-  const response = await fetch("/api/library/ingest", { method: "POST", body: form });
+async function readJobId(response: Response, fallback: string): Promise<string> {
   if (response.status === 409) {
-    throw new Error(
-      "Another upload or ingest is already running. Wait for it to finish.",
-    );
+    throw new Error(BUSY_CONFLICT);
   }
   const body = (await response.json().catch(() => null)) as {
     job_id?: unknown;
     detail?: unknown;
   } | null;
   if (!response.ok) {
-    throw new Error(
-      typeof body?.detail === "string" ? body.detail : "Library ingest failed",
-    );
+    throw new Error(typeof body?.detail === "string" ? body.detail : fallback);
   }
   if (typeof body?.job_id !== "string") {
-    throw new Error("Ingest response missing job id");
+    throw new Error("Job response missing job id");
   }
   return body.job_id;
 }
 
-class MissingIngestJobError extends Error {}
+async function startPropose(input: {
+  file: File;
+  sourceType: SourceType;
+  shootingSide: ShootingSide;
+  click: SourceClick;
+  jerseyNumber: string;
+  teamColor: string;
+}): Promise<string> {
+  const form = new FormData();
+  form.append("file", input.file, input.file.name);
+  form.append("source_type", input.sourceType);
+  form.append("shooting_side", input.shootingSide);
+  form.append("click_x", String(input.click.x));
+  form.append("click_y", String(input.click.y));
+  form.append("click_frame", String(input.click.frame));
+  const jersey = input.jerseyNumber.trim();
+  if (jersey !== "") {
+    form.append("jersey_number", jersey);
+  }
+  const teamColor = input.teamColor.trim();
+  if (teamColor !== "") {
+    form.append("team_color", teamColor);
+  }
+  const response = await fetch("/api/library/propose-clips", {
+    method: "POST",
+    body: form,
+  });
+  return readJobId(response, "Find shots failed");
+}
+
+async function startIngest(input: {
+  player: PlayerFields;
+  sourceType: SourceType;
+  shootingSide: ShootingSide;
+  source: HighlightSource;
+}): Promise<string> {
+  const ranges = input.source.ranges.map(rangePayload);
+  if (ranges.some((range) => range === null)) {
+    throw new Error("Click the shooter on every clip before ingest.");
+  }
+  const form = new FormData();
+  form.append("files", input.source.file, input.source.file.name);
+  for (const { name } of PLAYER_FIELDS) {
+    form.append(name, input.player[name].trim());
+  }
+  form.append("source_type", input.sourceType);
+  form.append("shooting_side", input.shootingSide);
+  form.append("ranges", JSON.stringify(ranges));
+
+  const response = await fetch("/api/library/ingest", { method: "POST", body: form });
+  return readJobId(response, "Library ingest failed");
+}
+
+class MissingJobError extends Error {}
 
 async function fetchIngestJob(jobId: string): Promise<LibraryIngestJob> {
   const response = await fetch(`/api/library/ingest/${jobId}`, { cache: "no-store" });
   if (response.status === 404) {
-    throw new MissingIngestJobError("Ingest job is no longer available.");
+    throw new MissingJobError("Ingest job is no longer available.");
   }
   if (!response.ok) {
     throw new Error("Failed to load ingest job status");
@@ -158,79 +215,26 @@ async function fetchIngestJob(jobId: string): Promise<LibraryIngestJob> {
   return parsed.data;
 }
 
-function clipsToRetry(clips: SelectedClip[], result: LibraryIngestResult): SelectedClip[] {
-  return clips.filter((_, index) => {
-    const status = result.uploaded_statuses[index];
-    return status === "failed" || status === "rejected";
+async function fetchProposeJob(jobId: string): Promise<LibraryProposeJob> {
+  const response = await fetch(`/api/library/propose-clips/${jobId}`, {
+    cache: "no-store",
   });
+  if (response.status === 404) {
+    throw new MissingJobError("Find shots job is no longer available.");
+  }
+  if (!response.ok) {
+    throw new Error("Failed to load find shots job status");
+  }
+  const parsed = LibraryProposeJobSchema.safeParse(await response.json());
+  if (!parsed.success) {
+    throw new Error("Unexpected find shots job payload from API");
+  }
+  return parsed.data;
 }
 
-function ClipPreview({
-  clip,
-  onChange,
-}: {
-  clip: SelectedClip;
-  onChange: (patch: Partial<SelectedClip>) => void;
-}) {
-  const { file, frameIndex } = clip;
-  const [preview, setPreview] = useState<PreviewState>({ status: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    let loadedUrl: string | null = null;
-    fetchPreview(file, frameIndex)
-      .then((frame) => {
-        if (cancelled) {
-          URL.revokeObjectURL(frame.url);
-          return;
-        }
-        loadedUrl = frame.url;
-        setPreview({ status: "ready", ...frame });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          const message = error instanceof Error ? error.message : "Preview failed";
-          setPreview({ status: "error", message });
-        }
-      });
-    return () => {
-      cancelled = true;
-      if (loadedUrl) {
-        URL.revokeObjectURL(loadedUrl);
-      }
-    };
-  }, [file, frameIndex]);
-
-  if (preview.status === "loading") {
-    return (
-      <p className="text-sm text-muted" role="status">
-        Loading preview…
-      </p>
-    );
-  }
-  if (preview.status === "error") {
-    return (
-      <StatusBanner tone="warning">
-        {preview.message} You can still ingest this clip without a lock click.
-      </StatusBanner>
-    );
-  }
-  return (
-    <LockPreview
-      previewUrl={preview.url}
-      naturalWidth={preview.naturalWidth}
-      naturalHeight={preview.naturalHeight}
-      click={clip.click}
-      onClickPoint={(click) => {
-        onChange({ click });
-      }}
-      frameIndex={frameIndex}
-      frameCount={preview.frameCount}
-      onFrameIndexChange={(nextFrame) => {
-        setPreview({ status: "loading" });
-        onChange({ frameIndex: nextFrame, click: null });
-      }}
-    />
+function ingestKeptSource(result: LibraryIngestResult): boolean {
+  return result.uploaded_statuses.every(
+    (status) => status === "accepted" || status === "skipped",
   );
 }
 
@@ -268,18 +272,22 @@ function IngestOutcomes({ result }: { result: LibraryIngestResult }) {
   );
 }
 
-/** Upload one player's mp4 clips and follow the library ingest job. */
+/** Upload highlight reels, mark shot ranges, and ingest locked clips. */
 export function LibraryIngestForm() {
   const queryClient = useQueryClient();
   const [player, setPlayer] = useState<PlayerFields>(EMPTY_PLAYER);
   const [sourceType, setSourceType] = useState<SourceType>("broadcast");
   const [shootingSide, setShootingSide] = useState<ShootingSide>("right");
-  const [clips, setClips] = useState<SelectedClip[]>([]);
+  const [sources, setSources] = useState<HighlightSource[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
-  const nextClipId = useRef(0);
+  const nextSourceId = useRef(0);
   const [formError, setFormError] = useState<string | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [clearedJobId, setClearedJobId] = useState<string | null>(null);
+  const [emptyFind, setEmptyFind] = useState(false);
+  const [ingestJobId, setIngestJobId] = useState<string | null>(null);
+  const [proposeJobId, setProposeJobId] = useState<string | null>(null);
+  const [clearedIngestJobId, setClearedIngestJobId] = useState<string | null>(null);
+  const [appliedProposeJobId, setAppliedProposeJobId] = useState<string | null>(null);
+  const objectUrlsRef = useRef<string[]>([]);
 
   const statusQuery = useQuery({
     queryKey: ["settings-status"],
@@ -293,19 +301,24 @@ export function LibraryIngestForm() {
 
   const ingestMutation = useMutation({
     mutationFn: startIngest,
-    onSuccess: setJobId,
+    onSuccess: setIngestJobId,
   });
 
-  const jobQuery = useQuery({
-    queryKey: ["library-ingest-job", jobId],
-    queryFn: () => fetchIngestJob(jobId!),
-    enabled: jobId !== null,
+  const proposeMutation = useMutation({
+    mutationFn: startPropose,
+    onSuccess: setProposeJobId,
+  });
+
+  const ingestJobQuery = useQuery({
+    queryKey: ["library-ingest-job", ingestJobId],
+    queryFn: () => fetchIngestJob(ingestJobId!),
+    enabled: ingestJobId !== null,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       if (
         status === "succeeded" ||
         status === "failed" ||
-        query.state.error instanceof MissingIngestJobError
+        query.state.error instanceof MissingJobError
       ) {
         return false;
       }
@@ -313,22 +326,86 @@ export function LibraryIngestForm() {
     },
   });
 
-  const activeJob = jobQuery.data;
-  const jobMissing = jobQuery.error instanceof MissingIngestJobError;
-  const jobActive =
-    jobId !== null &&
-    !jobMissing &&
-    (activeJob === undefined ||
-      activeJob.status === "queued" ||
-      activeJob.status === "running");
-  const result = activeJob?.status === "succeeded" ? activeJob.result : null;
+  const proposeJobQuery = useQuery({
+    queryKey: ["library-propose-job", proposeJobId],
+    queryFn: () => fetchProposeJob(proposeJobId!),
+    enabled: proposeJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (
+        status === "succeeded" ||
+        status === "failed" ||
+        query.state.error instanceof MissingJobError
+      ) {
+        return false;
+      }
+      return 800;
+    },
+  });
+
+  const activeIngest = ingestJobQuery.data;
+  const ingestMissing = ingestJobQuery.error instanceof MissingJobError;
+  const ingestActive =
+    ingestJobId !== null &&
+    !ingestMissing &&
+    (activeIngest === undefined ||
+      activeIngest.status === "queued" ||
+      activeIngest.status === "running");
+  const result = activeIngest?.status === "succeeded" ? activeIngest.result : null;
   const libraryWritten = result?.library_written === true;
 
-  if (result && jobId !== clearedJobId) {
-    const retry = clipsToRetry(clips, result);
-    setClearedJobId(jobId);
-    setClips(retry);
-    setActiveId(retry[0]?.id ?? null);
+  const activePropose = proposeJobQuery.data;
+  const proposeMissing = proposeJobQuery.error instanceof MissingJobError;
+  const proposeActive =
+    proposeJobId !== null &&
+    !proposeMissing &&
+    (activePropose === undefined ||
+      activePropose.status === "queued" ||
+      activePropose.status === "running");
+
+  if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
+    setClearedIngestJobId(ingestJobId);
+    if (ingestKeptSource(result)) {
+      const active = sources.find((source) => source.id === activeId) ?? sources[0];
+      if (active) {
+        const remaining = sources.filter((source) => source.id !== active.id);
+        setSources(remaining);
+        setActiveId(remaining[0]?.id ?? null);
+      }
+    }
+  }
+
+  if (
+    activePropose?.status === "succeeded" &&
+    activePropose.result &&
+    proposeJobId !== null &&
+    proposeJobId !== appliedProposeJobId
+  ) {
+    setAppliedProposeJobId(proposeJobId);
+    const proposed = activePropose.result.ranges;
+    setEmptyFind(proposed.length === 0);
+    setSources((current) =>
+      current.map((source) => {
+        if (source.id !== activeId) {
+          return source;
+        }
+        const ranges = proposed.map((range, index) => ({
+          id: index + 1,
+          startFrame: range.start_frame,
+          endFrame: range.end_frame,
+          click: null,
+          jerseyNumber: "",
+          teamColor: "",
+        }));
+        const selected = ranges[0] ?? null;
+        return {
+          ...source,
+          ranges,
+          selectedRangeId: selected?.id ?? null,
+          frameIndex: selected ? selected.startFrame : source.frameIndex,
+        };
+      }),
+    );
   }
 
   useEffect(() => {
@@ -337,13 +414,79 @@ export function LibraryIngestForm() {
     }
   }, [libraryWritten, queryClient]);
 
-  const activeClip = clips.find((clip) => clip.id === activeId) ?? clips[0];
-  const busy = ingestMutation.isPending || jobActive;
-  const errorMessage = formError ?? ingestMutation.error?.message ?? null;
+  useEffect(() => {
+    const nextUrls = sources.map((source) => source.objectUrl);
+    for (const url of objectUrlsRef.current) {
+      if (!nextUrls.includes(url)) {
+        URL.revokeObjectURL(url);
+      }
+    }
+    objectUrlsRef.current = nextUrls;
+  }, [sources]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of objectUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
+
+  const activeSource = sources.find((source) => source.id === activeId) ?? sources[0];
+  const selectedRange =
+    activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??
+    null;
+  const busy =
+    ingestMutation.isPending ||
+    proposeMutation.isPending ||
+    ingestActive ||
+    proposeActive;
+  const errorMessage =
+    formError ?? ingestMutation.error?.message ?? proposeMutation.error?.message ?? null;
   const derivedPlayerId = resolvePlayerId(
     player.player_name,
     libraryQuery.data?.players ?? [],
   );
+  const timingReady = activeSource?.timing.status === "ready";
+  const displayedClick = selectedRange
+    ? selectedRange.click
+    : (activeSource?.sourceClick ?? null);
+
+  const updateSource = (id: number, patch: Partial<HighlightSource>) => {
+    setSources((current) =>
+      current.map((source) => (source.id === id ? { ...source, ...patch } : source)),
+    );
+  };
+
+  const loadTiming = (sourceId: number, file: File) => {
+    fetchClipTiming(file)
+      .then((timing) => {
+        setSources((current) =>
+          current.map((source) =>
+            source.id === sourceId
+              ? {
+                  ...source,
+                  timing: {
+                    status: "ready",
+                    fps: timing.fps,
+                    frameCount: timing.frameCount,
+                  },
+                }
+              : source,
+          ),
+        );
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Preview failed";
+        setSources((current) =>
+          current.map((source) =>
+            source.id === sourceId
+              ? { ...source, timing: { status: "error", message } }
+              : source,
+          ),
+        );
+      });
+  };
 
   const addFiles = (files: FileList | null) => {
     if (busy) {
@@ -358,36 +501,165 @@ export function LibraryIngestForm() {
       return;
     }
     const added = accepted.map((file) => ({
-      id: nextClipId.current++,
+      id: nextSourceId.current++,
       file,
+      objectUrl: URL.createObjectURL(file),
+      timing: { status: "loading" } as TimingState,
+      sourceClick: null,
+      ranges: [],
+      selectedRangeId: null,
       frameIndex: 0,
+    }));
+    setSources((current) => [...current, ...added]);
+    setActiveId(added[0].id);
+    setEmptyFind(false);
+    for (const source of added) {
+      loadTiming(source.id, source.file);
+    }
+  };
+
+  const removeActiveSource = () => {
+    if (!activeSource) {
+      return;
+    }
+    setSources((current) => {
+      const remaining = current.filter((source) => source.id !== activeSource.id);
+      setActiveId(remaining[0]?.id ?? null);
+      return remaining;
+    });
+    setEmptyFind(false);
+  };
+
+  const selectRange = (rangeId: number) => {
+    if (!activeSource) {
+      return;
+    }
+    const range = activeSource.ranges.find((item) => item.id === rangeId);
+    if (!range) {
+      return;
+    }
+    const inside =
+      activeSource.frameIndex >= range.startFrame &&
+      activeSource.frameIndex <= range.endFrame;
+    updateSource(activeSource.id, {
+      selectedRangeId: rangeId,
+      frameIndex: inside ? activeSource.frameIndex : range.startFrame,
+    });
+  };
+
+  const handleVideoClick = (point: NaturalPoint, frame: number) => {
+    if (!activeSource) {
+      return;
+    }
+    const click = { ...point, frame };
+    if (activeSource.ranges.length === 0 || activeSource.selectedRangeId === null) {
+      updateSource(activeSource.id, { sourceClick: click, frameIndex: frame });
+      return;
+    }
+    updateSource(activeSource.id, {
+      frameIndex: frame,
+      ranges: activeSource.ranges.map((range) =>
+        range.id === activeSource.selectedRangeId ? { ...range, click } : range,
+      ),
+    });
+  };
+
+  const findShots = () => {
+    if (!activeSource || busy) {
+      return;
+    }
+    setFormError(null);
+    proposeMutation.reset();
+    if (activeSource.timing.status !== "ready") {
+      setFormError("Wait for clip timing before finding shots.");
+      return;
+    }
+    if (!activeSource.sourceClick) {
+      setFormError("Click the shooter before finding shots.");
+      return;
+    }
+    setProposeJobId(null);
+    setEmptyFind(false);
+    const selected = activeSource.ranges.find(
+      (range) => range.id === activeSource.selectedRangeId,
+    );
+    proposeMutation.mutate({
+      file: activeSource.file,
+      sourceType,
+      shootingSide,
+      click: activeSource.sourceClick,
+      jerseyNumber: selected?.jerseyNumber ?? "",
+      teamColor: selected?.teamColor ?? "",
+    });
+  };
+
+  const addClip = () => {
+    if (!activeSource || activeSource.timing.status !== "ready") {
+      return;
+    }
+    const next = defaultAddedRange(
+      activeSource.frameIndex,
+      activeSource.timing.frameCount,
+      activeSource.timing.fps,
+    );
+    const nextId =
+      activeSource.ranges.reduce((maxId, range) => Math.max(maxId, range.id), 0) + 1;
+    const range: EditableClipRange = {
+      id: nextId,
+      ...next,
       click: null,
       jerseyNumber: "",
       teamColor: "",
-    }));
-    setClips((current) => [...current, ...added]);
-    setActiveId(added[0].id);
+    };
+    updateSource(activeSource.id, {
+      ranges: addClipRange(activeSource.ranges, range),
+      selectedRangeId: range.id,
+    });
+    setEmptyFind(false);
   };
 
-  const updateClip = (id: number, patch: Partial<SelectedClip>) => {
-    setClips((current) =>
-      current.map((clip) => (clip.id === id ? { ...clip, ...patch } : clip)),
-    );
+  const deleteSelected = () => {
+    if (!activeSource || activeSource.selectedRangeId === null) {
+      return;
+    }
+    const remaining = deleteClipRange(activeSource.ranges, activeSource.selectedRangeId);
+    updateSource(activeSource.id, {
+      ranges: remaining,
+      selectedRangeId: remaining[0]?.id ?? null,
+    });
   };
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || clips.length === 0) {
+    if (busy || !activeSource) {
       return;
     }
     ingestMutation.reset();
     const missing = missingPlayerField(player);
-    setFormError(missing);
     if (missing) {
+      setFormError(missing);
       return;
     }
-    setJobId(null);
-    ingestMutation.mutate({ player, sourceType, shootingSide, clips });
+    if (activeSource.timing.status !== "ready") {
+      setFormError("Clip timing is required before ingest.");
+      return;
+    }
+    if (activeSource.ranges.length === 0) {
+      setFormError("Find shots or add a clip before ingest.");
+      return;
+    }
+    if (rangesMissingClick(activeSource.ranges)) {
+      setFormError("Click the shooter on every clip before ingest.");
+      return;
+    }
+    setFormError(null);
+    setIngestJobId(null);
+    ingestMutation.mutate({
+      player,
+      sourceType,
+      shootingSide,
+      source: activeSource,
+    });
   };
 
   return (
@@ -398,8 +670,8 @@ export function LibraryIngestForm() {
             Add clips
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Upload pre-trimmed jumpshot clips for one player. Submit a separate
-            batch for each player.
+            Upload a highlight, click the shooter, find shots, adjust ranges, then
+            ingest. Submit a separate batch for each player.
           </p>
         </div>
 
@@ -479,7 +751,7 @@ export function LibraryIngestForm() {
               )}
             >
               <span className="text-base font-medium text-ink">
-                Drop clips or browse
+                Drop highlights or browse
               </span>
               <span className="text-sm text-muted">One or more .mp4 files</span>
               <input
@@ -496,84 +768,180 @@ export function LibraryIngestForm() {
             </label>
           </div>
 
-          {activeClip ? (
+          {activeSource ? (
             <fieldset disabled={busy} className="min-w-0 space-y-4 disabled:opacity-50">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                {clips.length > 1 ? (
-                  <div role="group" aria-label="Selected clips" className="flex flex-wrap gap-2">
-                    {clips.map((clip) => (
+                {sources.length > 1 ? (
+                  <div role="group" aria-label="Selected highlights" className="flex flex-wrap gap-2">
+                    {sources.map((source) => (
                       <button
-                        key={clip.id}
+                        key={source.id}
                         type="button"
-                        aria-pressed={clip.id === activeClip.id}
+                        aria-pressed={source.id === activeSource.id}
                         onClick={() => {
-                          setActiveId(clip.id);
+                          setActiveId(source.id);
+                          setEmptyFind(false);
                         }}
                         className={cn(
                           "min-h-10 rounded-lg border px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                          clip.id === activeClip.id
+                          source.id === activeSource.id
                             ? "border-accent bg-accent text-white"
                             : "border-line bg-surface text-ink hover:bg-canvas",
                         )}
                       >
-                        {clip.file.name}
+                        {source.file.name}
                       </button>
                     ))}
                   </div>
                 ) : (
                   <p className="text-sm text-muted" role="status">
-                    Selected: {activeClip.file.name}
+                    Selected: {activeSource.file.name}
                   </p>
                 )}
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setClips((current) =>
-                      current.filter((clip) => clip.id !== activeClip.id),
-                    );
-                  }}
-                >
+                <Button variant="ghost" onClick={removeActiveSource}>
                   Remove clip
                 </Button>
               </div>
 
-              <ClipPreview
-                key={activeClip.id}
-                clip={activeClip}
-                onChange={(patch) => {
-                  updateClip(activeClip.id, patch);
-                }}
-              />
+              {activeSource.timing.status === "loading" ? (
+                <p className="text-sm text-muted" role="status">
+                  Reading clip timing…
+                </p>
+              ) : null}
+              {activeSource.timing.status === "error" ? (
+                <StatusBanner tone="warning">
+                  {activeSource.timing.message} Find shots and ingest stay blocked
+                  until this highlight can be decoded.
+                </StatusBanner>
+              ) : null}
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field id="ingest-jersey" label="Jersey number (optional)">
-                  <input
-                    id="ingest-jersey"
-                    type="number"
-                    min={0}
-                    max={99}
-                    inputMode="numeric"
-                    placeholder="0–99"
-                    value={activeClip.jerseyNumber}
-                    onChange={(event) => {
-                      updateClip(activeClip.id, { jerseyNumber: event.target.value });
-                    }}
-                    className={INPUT_CLASS}
-                  />
-                </Field>
-                <Field id="ingest-team-color" label="Team color (optional)">
-                  <input
-                    id="ingest-team-color"
-                    type="text"
-                    placeholder="home, away, or #RRGGBB"
-                    value={activeClip.teamColor}
-                    onChange={(event) => {
-                      updateClip(activeClip.id, { teamColor: event.target.value });
-                    }}
-                    className={INPUT_CLASS}
-                  />
-                </Field>
-              </div>
+              {timingReady && activeSource.timing.status === "ready" ? (
+                <div className="grid gap-6 md:grid-cols-[minmax(0,1.4fr)_minmax(16rem,1fr)]">
+                  <div className="space-y-4">
+                    <ClipVideoStage
+                      key={activeSource.id}
+                      src={activeSource.objectUrl}
+                      fps={activeSource.timing.fps}
+                      frameCount={activeSource.timing.frameCount}
+                      frameIndex={activeSource.frameIndex}
+                      click={displayedClick}
+                      disabled={busy}
+                      onFrameIndexChange={(frameIndex) => {
+                        updateSource(activeSource.id, { frameIndex });
+                      }}
+                      onClickPoint={handleVideoClick}
+                    />
+                    <ClipTimeline
+                      frameCount={activeSource.timing.frameCount}
+                      ranges={activeSource.ranges}
+                      selectedRangeId={activeSource.selectedRangeId}
+                      disabled={busy}
+                      onSelectRange={selectRange}
+                      onRangeChange={(id, next) => {
+                        setSources((current) =>
+                          current.map((source) => {
+                            if (
+                              source.id !== activeSource.id ||
+                              source.timing.status !== "ready"
+                            ) {
+                              return source;
+                            }
+                            const clamped = clampRange(
+                              next.startFrame,
+                              next.endFrame,
+                              source.timing.frameCount,
+                            );
+                            return {
+                              ...source,
+                              ranges: source.ranges.map((range) =>
+                                range.id === id ? { ...range, ...clamped } : range,
+                              ),
+                            };
+                          }),
+                        );
+                      }}
+                    />
+                    <p className="text-sm text-muted">
+                      {activeSource.ranges.length === 0
+                        ? activeSource.sourceClick
+                          ? "Shooter click saved. Find shots or add a clip."
+                          : "Click the shooter, then find shots."
+                        : selectedRange?.click
+                          ? "Clip lock saved. Adjust the range or ingest."
+                          : "Click the shooter on a frame inside the selected clip."}
+                    </p>
+                    <Button
+                      variant="secondary"
+                      className="w-full sm:w-auto"
+                      disabled={busy || !activeSource.sourceClick}
+                      onClick={findShots}
+                    >
+                      {proposeMutation.isPending || proposeActive
+                        ? "Finding shots…"
+                        : "Find shots"}
+                    </Button>
+                  </div>
+                  <div className="space-y-4">
+                    {emptyFind ? (
+                      <StatusBanner tone="warning">
+                        No shot attempts were found. Add a clip to mark a range by
+                        hand.
+                      </StatusBanner>
+                    ) : null}
+                    <ClipRangeList
+                      ranges={activeSource.ranges}
+                      selectedRangeId={activeSource.selectedRangeId}
+                      disabled={busy}
+                      onSelectRange={selectRange}
+                      onAddClip={addClip}
+                      onDeleteSelected={deleteSelected}
+                    />
+                    {selectedRange ? (
+                      <div className="grid gap-4">
+                        <Field id="ingest-jersey" label="Jersey number (optional)">
+                          <input
+                            id="ingest-jersey"
+                            type="number"
+                            min={0}
+                            max={99}
+                            inputMode="numeric"
+                            placeholder="0–99"
+                            value={selectedRange.jerseyNumber}
+                            onChange={(event) => {
+                              updateSource(activeSource.id, {
+                                ranges: activeSource.ranges.map((range) =>
+                                  range.id === selectedRange.id
+                                    ? { ...range, jerseyNumber: event.target.value }
+                                    : range,
+                                ),
+                              });
+                            }}
+                            className={INPUT_CLASS}
+                          />
+                        </Field>
+                        <Field id="ingest-team-color" label="Team color (optional)">
+                          <input
+                            id="ingest-team-color"
+                            type="text"
+                            placeholder="home, away, or #RRGGBB"
+                            value={selectedRange.teamColor}
+                            onChange={(event) => {
+                              updateSource(activeSource.id, {
+                                ranges: activeSource.ranges.map((range) =>
+                                  range.id === selectedRange.id
+                                    ? { ...range, teamColor: event.target.value }
+                                    : range,
+                                ),
+                              });
+                            }}
+                            className={INPUT_CLASS}
+                          />
+                        </Field>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </fieldset>
           ) : null}
 
@@ -586,33 +954,52 @@ export function LibraryIngestForm() {
 
           <Button
             type="submit"
-            disabled={clips.length === 0 || busy}
+            disabled={!activeSource || busy}
             className="w-full sm:w-auto"
           >
             {ingestMutation.isPending
               ? "Uploading clips…"
-              : jobActive
+              : ingestActive
                 ? "Ingesting…"
                 : "Ingest clips"}
           </Button>
         </form>
 
-        {jobActive ? (
+        {proposeActive ? (
           <StatusBanner tone="info">
-            {activeJob?.status === "running"
-              ? `Ingest running — ${activeJob.stage}`
+            {activePropose?.status === "running"
+              ? `Finding shots — ${activePropose.stage}`
+              : "Find shots queued…"}
+          </StatusBanner>
+        ) : null}
+        {proposeActive && proposeJobQuery.isError ? (
+          <StatusBanner tone="warning">{proposeJobQuery.error.message}. Retrying…</StatusBanner>
+        ) : null}
+        {proposeMissing ? (
+          <StatusBanner tone="danger">{proposeJobQuery.error?.message}</StatusBanner>
+        ) : null}
+        {activePropose?.status === "failed" ? (
+          <StatusBanner tone="danger">
+            Find shots failed: {activePropose.error ?? "unknown error"}
+          </StatusBanner>
+        ) : null}
+
+        {ingestActive ? (
+          <StatusBanner tone="info">
+            {activeIngest?.status === "running"
+              ? `Ingest running — ${activeIngest.stage}`
               : "Ingest queued…"}
           </StatusBanner>
         ) : null}
-        {jobActive && jobQuery.isError ? (
-          <StatusBanner tone="warning">{jobQuery.error.message}. Retrying…</StatusBanner>
+        {ingestActive && ingestJobQuery.isError ? (
+          <StatusBanner tone="warning">{ingestJobQuery.error.message}. Retrying…</StatusBanner>
         ) : null}
-        {jobMissing ? (
-          <StatusBanner tone="danger">{jobQuery.error?.message}</StatusBanner>
+        {ingestMissing ? (
+          <StatusBanner tone="danger">{ingestJobQuery.error?.message}</StatusBanner>
         ) : null}
-        {activeJob?.status === "failed" ? (
+        {activeIngest?.status === "failed" ? (
           <StatusBanner tone="danger">
-            Ingest failed: {activeJob.error ?? "unknown error"}
+            Ingest failed: {activeIngest.error ?? "unknown error"}
           </StatusBanner>
         ) : null}
         {result ? <IngestOutcomes result={result} /> : null}

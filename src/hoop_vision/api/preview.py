@@ -18,8 +18,8 @@ def jpeg_from_video_bytes(
     *,
     filename: str = "clip.mp4",
     frame_index: int = 0,
-) -> tuple[bytes, int]:
-    """Return a JPEG for one decoded frame and the clip frame count."""
+) -> tuple[bytes, int, float]:
+    """Return a JPEG for one decoded frame, the clip frame count, and fps."""
     if not video_bytes:
         raise ValueError("upload is empty")
     if frame_index < 0:
@@ -29,12 +29,12 @@ def jpeg_from_video_bytes(
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        frames, _fps = read_video_frames(temp_path)
+        frames, fps = read_video_frames(temp_path)
         if frame_index >= len(frames):
             raise ValueError(
                 f"frame_index {frame_index} is out of range (clip has {len(frames)} frames)"
             )
-        return _encode_jpeg_bgr(frames[frame_index]), len(frames)
+        return _encode_jpeg_bgr(frames[frame_index]), len(frames), float(fps)
     except (FileNotFoundError, ValueError) as exc:
         if "frame_index" in str(exc):
             raise

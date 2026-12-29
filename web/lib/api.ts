@@ -58,6 +58,10 @@ export async function proxyToFastAPI(
   if (frameCount) {
     outHeaders.set("x-frame-count", frameCount);
   }
+  const fps = upstream.headers.get("x-fps");
+  if (fps) {
+    outHeaders.set("x-fps", fps);
+  }
 
   return new Response(upstream.body, {
     status: upstream.status,

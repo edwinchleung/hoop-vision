@@ -7,6 +7,8 @@ import {
   LibraryIngestJobSchema,
   LibraryIngestResultSchema,
   LibraryListSchema,
+  LibraryProposeJobSchema,
+  LibraryProposeResultSchema,
   LibraryPlayerDetailSchema,
   PosePayloadSchema,
   ShotDetailSchema,
@@ -176,6 +178,45 @@ describe("LibraryIngestJobSchema", () => {
     const result = LibraryIngestJobSchema.safeParse({
       ...FIXTURE_INGEST_JOB,
       status: "paused",
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+const FIXTURE_PROPOSE_JOB = {
+  job_id: "propose-fixture",
+  status: "succeeded",
+  stage: "done",
+  error: null,
+  result: {
+    frame_count: 8,
+    fps: 30,
+    ranges: [{ start_frame: 0, end_frame: 7 }],
+  },
+};
+
+describe("LibraryProposeJobSchema", () => {
+  it("accepts a fixture-like succeeded propose job", () => {
+    expect(LibraryProposeJobSchema.safeParse(FIXTURE_PROPOSE_JOB).success).toBe(true);
+    expect(
+      LibraryProposeResultSchema.safeParse(FIXTURE_PROPOSE_JOB.result).success,
+    ).toBe(true);
+  });
+
+  it("accepts a queued propose job without a result", () => {
+    const result = LibraryProposeJobSchema.safeParse({
+      ...FIXTURE_PROPOSE_JOB,
+      status: "queued",
+      stage: "upload",
+      result: null,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects a propose result missing ranges", () => {
+    const result = LibraryProposeJobSchema.safeParse({
+      ...FIXTURE_PROPOSE_JOB,
+      result: { frame_count: 8, fps: 30 },
     });
     expect(result.success).toBe(false);
   });

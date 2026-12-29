@@ -209,6 +209,29 @@ export const LibraryIngestJobSchema = z.object({
 
 export type LibraryIngestJob = z.infer<typeof LibraryIngestJobSchema>;
 
+const libraryProposeRangeSchema = z.object({
+  start_frame: z.number().int().nonnegative(),
+  end_frame: z.number().int().nonnegative(),
+});
+
+export const LibraryProposeResultSchema = z.object({
+  frame_count: z.number().int().positive(),
+  fps: z.number().positive(),
+  ranges: z.array(libraryProposeRangeSchema),
+});
+
+export type LibraryProposeResult = z.infer<typeof LibraryProposeResultSchema>;
+
+export const LibraryProposeJobSchema = z.object({
+  job_id: z.string(),
+  status: JobStatusSchema,
+  stage: z.enum(["upload", "propose", "done"]),
+  error: z.string().nullable(),
+  result: LibraryProposeResultSchema.nullable(),
+});
+
+export type LibraryProposeJob = z.infer<typeof LibraryProposeJobSchema>;
+
 export const DELTA_FIELDS = [
   { key: "hip_drop", label: "Hip drop" },
   { key: "stance_width", label: "Stance width" },

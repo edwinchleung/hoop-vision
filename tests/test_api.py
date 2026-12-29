@@ -235,6 +235,7 @@ def test_preview_upload_returns_jpeg(client: TestClient, tmp_path: Path) -> None
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
     assert response.headers.get("x-frame-count") == "1"
+    assert float(response.headers.get("x-fps") or "0") == 30.0
     assert len(response.content) > 50
 
 

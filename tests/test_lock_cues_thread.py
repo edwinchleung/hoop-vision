@@ -130,9 +130,10 @@ def test_preview_non_zero_frame(tmp_path: Path) -> None:
     writer.write(second)
     writer.release()
 
-    jpeg0, count = jpeg_from_video_bytes(video_path.read_bytes(), frame_index=0)
-    jpeg1, _ = jpeg_from_video_bytes(video_path.read_bytes(), frame_index=1)
+    jpeg0, count, fps = jpeg_from_video_bytes(video_path.read_bytes(), frame_index=0)
+    jpeg1, _, _ = jpeg_from_video_bytes(video_path.read_bytes(), frame_index=1)
     assert count == 2
+    assert fps == 30.0
     assert jpeg0 != jpeg1
 
 
