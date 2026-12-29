@@ -114,6 +114,16 @@ def test_black_to_white_cut_is_first_frame_of_new_scene() -> None:
     assert scene_cut_frames(frames) == [4]
 
 
+def test_scene_cut_frames_matches_list_when_given_an_iterator() -> None:
+    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
+    assert scene_cut_frames(iter(frames)) == scene_cut_frames(frames) == [4]
+
+
+def test_scene_cut_frames_iterator_with_fewer_than_two_frames() -> None:
+    assert scene_cut_frames(iter(())) == []
+    assert scene_cut_frames(iter(_solid_frames(1, 255))) == []
+
+
 def test_scene_ranges_cover_inclusive_spans() -> None:
     assert scene_ranges(10, [4, 7]) == [(0, 3), (4, 6), (7, 9)]
     assert scene_ranges(5, []) == [(0, 4)]
@@ -221,6 +231,51 @@ def test_cut_video_range_writes_inclusive_frame_count(tmp_path: Path) -> None:
     assert written == 4
     cut_frames, _fps = read_video_frames(dest)
     assert len(cut_frames) == 4
+
+
+def _fail_if_read_video_frames(monkeypatch: pytest.MonkeyPatch, *modules: object) -> None:
+    def fail_read(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("production path must not call read_video_frames")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.read_video_frames", fail_read)
+    for module in modules:
+        if hasattr(module, "read_video_frames"):
+            monkeypatch.setattr(module, "read_video_frames", fail_read)
+
+
+def test_cut_video_range_streams_without_loading_all_source_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hoop_vision.library.split as split_mod
+
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    frames = []
+    for index in range(8):
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        frame[:, :] = (index * 20, 40, 80)
+        frames.append(frame)
+    _write_mp4(source, frames)
+    _fail_if_read_video_frames(monkeypatch, split_mod)
+
+    written = cut_video_range(source, 2, 5, dest)
+
+    assert written == 4
+    assert dest.is_file()
+
+
+def test_cut_video_range_rejects_overlong_source_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    _write_mp4(source, _solid_frames(4, 30, size=32))
+    monkeypatch.setattr("hoop_vision.library.split.MAX_SOURCE_SECONDS", 0.05)
+
+    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+        cut_video_range(source, 0, 1, dest)
+
+    assert not dest.exists()
 
 
 def test_cut_video_range_rejects_empty_or_out_of_range(tmp_path: Path) -> None:

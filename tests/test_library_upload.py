@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -17,6 +19,7 @@ from hoop_vision.library.upload import (
     LibraryUploadClip,
     LibraryUploadError,
     LibraryUploadRequest,
+    clips_from_source_ranges,
     ingest_library_upload,
     pair_library_upload_clips,
     write_library_inbox_clips,
@@ -374,3 +377,69 @@ def test_pair_clips_rejects_invalid_cues() -> None:
     """Invalid cue entries raise LibraryUploadError."""
     with pytest.raises(LibraryUploadError, match="click_x and click_y"):
         pair_library_upload_clips([("a.mp4", b"a")], [{"click_x": 1}])
+
+
+def _source_mp4_bytes(frame_count: int = 8) -> bytes:
+    with tempfile.TemporaryDirectory() as tmp:
+        video_path = Path(tmp) / "highlight.mp4"
+        writer = cv2.VideoWriter(
+            str(video_path),
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            30.0,
+            (32, 32),
+        )
+        for index in range(frame_count):
+            frame = np.zeros((32, 32, 3), dtype=np.uint8)
+            frame[:, :] = (index * 20, 40, 80)
+            writer.write(frame)
+        writer.release()
+        return video_path.read_bytes()
+
+
+def test_clips_from_source_ranges_streams_without_loading_all_source_frames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Range ingest cuts inclusive clips without storing every source frame."""
+    import hoop_vision.library.upload as upload_mod
+
+    def fail_read(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("production path must not call read_video_frames")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.read_video_frames", fail_read)
+    if hasattr(upload_mod, "read_video_frames"):
+        monkeypatch.setattr(upload_mod, "read_video_frames", fail_read)
+
+    clips = clips_from_source_ranges(
+        "highlight.mp4",
+        _source_mp4_bytes(),
+        [
+            {"start_frame": 2, "end_frame": 5, "click_x": 10, "click_y": 20, "click_frame": 5},
+            {"start_frame": 0, "end_frame": 1},
+        ],
+    )
+
+    assert [clip.filename for clip in clips] == ["highlight-1.mp4", "highlight-2.mp4"]
+    assert clips[0].click_frame == 3
+    assert clips[0].click_x == 10.0
+    assert clips[0].click_y == 20.0
+    assert clips[1].click_frame == 0
+    assert clips[0].video_bytes
+    assert clips[1].video_bytes
+
+
+def test_clips_from_source_ranges_keeps_validation_errors() -> None:
+    """Empty ranges, unreadable video, and out-of-range cuts keep their errors."""
+    with pytest.raises(LibraryUploadError, match="at least one clip"):
+        clips_from_source_ranges("highlight.mp4", b"", [{"start_frame": 0, "end_frame": 1}])
+    with pytest.raises(LibraryUploadError, match="ranges must contain at least one clip"):
+        clips_from_source_ranges("highlight.mp4", _source_mp4_bytes(), [])
+    with pytest.raises(LibraryUploadError):
+        clips_from_source_ranges(
+            "highlight.mp4", b"not-a-video", [{"start_frame": 0, "end_frame": 1}]
+        )
+    with pytest.raises(LibraryUploadError, match="range is empty or out of range"):
+        clips_from_source_ranges(
+            "highlight.mp4",
+            _source_mp4_bytes(),
+            [{"start_frame": 0, "end_frame": 20}],
+        )

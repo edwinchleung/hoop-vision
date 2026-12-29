@@ -21,8 +21,12 @@ from hoop_vision.library.ingest import (
 from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger
 from hoop_vision.library.player_id import load_library_players, resolve_player_id
 from hoop_vision.library.sidecar import InboxSidecar, parse_inbox_sidecar
-from hoop_vision.library.split import remap_click_frame, require_source_duration, write_frame_range
-from hoop_vision.pose.extract import read_video_frames
+from hoop_vision.library.split import (
+    MAX_SOURCE_SECONDS,
+    remap_click_frame,
+    write_video_frame_range,
+)
+from hoop_vision.pose.extract import probe_video
 from hoop_vision.versioning import PIPELINE_VERSION
 
 _UNSAFE_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
@@ -94,17 +98,17 @@ def clips_from_source_ranges(
         source_path = Path(tmp) / f"source{suffix}"
         source_path.write_bytes(video_bytes)
         try:
-            frames, fps = read_video_frames(source_path)
-            require_source_duration(len(frames), fps)
+            frame_count, fps = probe_video(source_path, max_seconds=MAX_SOURCE_SECONDS)
         except (FileNotFoundError, ValueError) as exc:
             raise LibraryUploadError(str(exc) if str(exc) else "video is unreadable") from exc
-        frame_count = len(frames)
         clips: list[LibraryUploadClip] = []
         for index, raw_range in enumerate(ranges, start=1):
             start_frame, end_frame, cues = _parse_range(raw_range, frame_count)
             dest_path = Path(tmp) / f"{stem}-{index}.mp4"
             try:
-                write_frame_range(frames, fps, start_frame, end_frame, dest_path)
+                write_video_frame_range(
+                    source_path, fps, frame_count, start_frame, end_frame, dest_path
+                )
             except ValueError as exc:
                 raise LibraryUploadError(str(exc)) from exc
             click_x, click_y = cues.click_xy if cues.click_xy is not None else (None, None)

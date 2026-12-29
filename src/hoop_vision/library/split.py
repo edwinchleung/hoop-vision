@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from contextlib import closing
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from hoop_vision.pose.extract import read_video_frames
+from hoop_vision.pose.extract import iter_video_frames, probe_video
 from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
 
 MAX_SOURCE_SECONDS = 300
@@ -16,14 +18,19 @@ _CUT_MEDIAN_SCALE = 4.0
 _MIN_WINDOW_FRAMES = 3
 
 
-def scene_cut_frames(frames: list[np.ndarray]) -> list[int]:
+def scene_cut_frames(frames: Iterable[np.ndarray]) -> list[int]:
     """Return interior cut indices where a new scene starts."""
-    if len(frames) < 2:
+    diffs: list[float] = []
+    previous_gray: np.ndarray | None = None
+    frame_count = 0
+    for frame in frames:
+        current_gray = _gray(frame)
+        if previous_gray is not None:
+            diffs.append(float(np.mean(np.abs(current_gray - previous_gray))))
+        previous_gray = current_gray
+        frame_count += 1
+    if frame_count < 2:
         return []
-    diffs = [
-        float(np.mean(np.abs(_gray(frames[index]) - _gray(frames[index - 1]))))
-        for index in range(1, len(frames))
-    ]
     threshold = max(_MIN_CUT_DIFF, _CUT_MEDIAN_SCALE * float(np.median(diffs)))
     return [index for index, diff in enumerate(diffs, start=1) if diff > threshold]
 
@@ -82,10 +89,14 @@ def cut_video_range(
     """Write an inclusive frame range to dest_path and return the written count."""
     source = Path(video_path)
     try:
-        frames, fps = read_video_frames(source)
-    except (FileNotFoundError, ValueError) as exc:
+        frame_count, fps = probe_video(source, max_seconds=MAX_SOURCE_SECONDS)
+    except FileNotFoundError as exc:
         raise ValueError(f"video is unreadable: {source}") from exc
-    return write_frame_range(frames, fps, start_frame, end_frame, dest_path)
+    except ValueError as exc:
+        if str(exc) == "source video is longer than 5 minutes":
+            raise
+        raise ValueError(f"video is unreadable: {source}") from exc
+    return write_video_frame_range(source, fps, frame_count, start_frame, end_frame, dest_path)
 
 
 def write_frame_range(
@@ -114,6 +125,52 @@ def write_frame_range(
         writer.write(frame)
         written += 1
     writer.release()
+    return written
+
+
+def write_video_frame_range(
+    video_path: Path,
+    fps: float,
+    frame_count: int,
+    start_frame: int,
+    end_frame: int,
+    dest_path: Path,
+) -> int:
+    """Stream an inclusive frame range from a video file and return the written count."""
+    if frame_count <= 0 or start_frame < 0 or end_frame >= frame_count or start_frame > end_frame:
+        raise ValueError("cut range is empty or out of range")
+    source = Path(video_path)
+    dest = Path(dest_path)
+    writer: cv2.VideoWriter | None = None
+    written = 0
+    try:
+        frames, _fps = iter_video_frames(source)
+        with closing(frames):
+            for index, frame in enumerate(frames):
+                if index < start_frame:
+                    continue
+                if index > end_frame:
+                    break
+                if writer is None:
+                    height, width = frame.shape[:2]
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    writer = cv2.VideoWriter(
+                        str(dest),
+                        cv2.VideoWriter_fourcc(*"mp4v"),
+                        fps,
+                        (width, height),
+                    )
+                    if not writer.isOpened():
+                        raise ValueError(f"could not write video: {dest}")
+                writer.write(frame)
+                written += 1
+    except FileNotFoundError as exc:
+        raise ValueError(f"video is unreadable: {source}") from exc
+    finally:
+        if writer is not None:
+            writer.release()
+    if written != end_frame - start_frame + 1:
+        raise ValueError("cut range is empty or out of range")
     return written
 
 
