@@ -16,6 +16,7 @@ import {
   type LibraryIngestJob,
   type LibraryIngestResult,
 } from "@/lib/contracts";
+import { fetchPreview, type PreviewFrame } from "@/lib/preview";
 
 type SourceType = "broadcast" | "phone";
 type ShootingSide = "right" | "left";
@@ -68,44 +69,10 @@ type ClipCues = {
   team_color?: string;
 };
 
-type PreviewFrame = {
-  url: string;
-  naturalWidth: number;
-  naturalHeight: number;
-  frameCount: number;
-};
-
 type PreviewState =
   | { status: "loading" }
   | ({ status: "ready" } & PreviewFrame)
   | { status: "error"; message: string };
-
-async function fetchPreview(file: File, frameIndex: number): Promise<PreviewFrame> {
-  const form = new FormData();
-  form.append("file", file, file.name);
-  form.append("frame", String(frameIndex));
-  const response = await fetch("/api/preview", { method: "POST", body: form });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(detail || "Preview unavailable for this clip.");
-  }
-  const frameCount = Number(response.headers.get("x-frame-count") ?? 1);
-  const url = URL.createObjectURL(await response.blob());
-  const image = new window.Image();
-  image.src = url;
-  try {
-    await image.decode();
-  } catch {
-    URL.revokeObjectURL(url);
-    throw new Error("Failed to decode preview image");
-  }
-  return {
-    url,
-    naturalWidth: image.naturalWidth,
-    naturalHeight: image.naturalHeight,
-    frameCount: Number.isFinite(frameCount) && frameCount > 0 ? frameCount : 1,
-  };
-}
 
 function clipCues(clip: SelectedClip): ClipCues {
   const cues: ClipCues = {};
