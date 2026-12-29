@@ -301,6 +301,7 @@ export function LibraryIngestForm() {
   const nextClipId = useRef(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [clearedJobId, setClearedJobId] = useState<string | null>(null);
 
   const ingestMutation = useMutation({
     mutationFn: startIngest,
@@ -329,6 +330,12 @@ export function LibraryIngestForm() {
       activeJob.status === "running");
   const result = activeJob?.status === "succeeded" ? activeJob.result : null;
   const libraryWritten = result?.library_written === true;
+
+  if (activeJob?.status === "succeeded" && jobId !== clearedJobId) {
+    setClearedJobId(jobId);
+    setClips([]);
+    setActiveId(null);
+  }
 
   useEffect(() => {
     if (libraryWritten) {
