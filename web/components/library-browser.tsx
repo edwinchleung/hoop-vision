@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
+import { LibraryIngestForm } from "@/components/library-ingest-form";
 import { PageFrame } from "@/components/page-frame";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -21,6 +22,8 @@ export function LibraryBrowser() {
         title="Library"
         description="NBA reference players and canonical Base / Upper motion profiles."
       />
+
+      <LibraryIngestForm />
 
       {libraryQuery.isLoading ? (
         <p className="text-sm text-muted" role="status">

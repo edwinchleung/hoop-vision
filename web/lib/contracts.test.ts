@@ -4,6 +4,8 @@ import {
   CatalogListSchema,
   CatalogRowSchema,
   FIXTURE_UPLOAD_RESULT,
+  LibraryIngestJobSchema,
+  LibraryIngestResultSchema,
   LibraryListSchema,
   LibraryPlayerDetailSchema,
   PosePayloadSchema,
@@ -115,6 +117,66 @@ describe("catalog and library schemas", () => {
         latest_run_id: null,
       }).success,
     ).toBe(false);
+  });
+});
+
+const FIXTURE_INGEST_JOB = {
+  job_id: "ingest-fixture",
+  status: "succeeded",
+  stage: "done",
+  error: null,
+  result: {
+    accepted: 1,
+    rejected: 0,
+    skipped: 0,
+    failed: 1,
+    clips: [
+      {
+        player_id: "tatum",
+        clip_stem: "shot1",
+        status: "accepted",
+        shot_id: "tatum-shot1",
+        run_id: "run-fixture",
+        reason: null,
+      },
+      {
+        player_id: "tatum",
+        clip_stem: "shot2",
+        status: "failed",
+        shot_id: null,
+        run_id: null,
+        reason: "no shooter",
+      },
+    ],
+    players: [{ player_id: "tatum", player_name: "Jayson Tatum" }],
+    library_written: true,
+  },
+};
+
+describe("LibraryIngestJobSchema", () => {
+  it("accepts a fixture-like succeeded ingest job", () => {
+    expect(LibraryIngestJobSchema.safeParse(FIXTURE_INGEST_JOB).success).toBe(true);
+    expect(
+      LibraryIngestResultSchema.safeParse(FIXTURE_INGEST_JOB.result).success,
+    ).toBe(true);
+  });
+
+  it("accepts a queued ingest job without a result", () => {
+    const result = LibraryIngestJobSchema.safeParse({
+      ...FIXTURE_INGEST_JOB,
+      status: "queued",
+      stage: "upload",
+      result: null,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects an unknown ingest job status", () => {
+    const result = LibraryIngestJobSchema.safeParse({
+      ...FIXTURE_INGEST_JOB,
+      status: "paused",
+    });
+    expect(result.success).toBe(false);
   });
 });
 

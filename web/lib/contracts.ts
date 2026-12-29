@@ -175,6 +175,37 @@ export const UploadJobSchema = z.object({
 
 export type UploadJob = z.infer<typeof UploadJobSchema>;
 
+const libraryIngestClipSchema = z.object({
+  player_id: z.string(),
+  clip_stem: z.string(),
+  status: z.enum(["accepted", "rejected", "skipped", "failed"]),
+  shot_id: z.string().nullable(),
+  run_id: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+
+export const LibraryIngestResultSchema = z.object({
+  accepted: z.number(),
+  rejected: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  clips: z.array(libraryIngestClipSchema),
+  players: z.array(LibraryPlayerSummarySchema),
+  library_written: z.boolean(),
+});
+
+export type LibraryIngestResult = z.infer<typeof LibraryIngestResultSchema>;
+
+export const LibraryIngestJobSchema = z.object({
+  job_id: z.string(),
+  status: JobStatusSchema,
+  stage: z.enum(["upload", "ingest", "done"]),
+  error: z.string().nullable(),
+  result: LibraryIngestResultSchema.nullable(),
+});
+
+export type LibraryIngestJob = z.infer<typeof LibraryIngestJobSchema>;
+
 export const DELTA_FIELDS = [
   { key: "hip_drop", label: "Hip drop" },
   { key: "stance_width", label: "Stance width" },
