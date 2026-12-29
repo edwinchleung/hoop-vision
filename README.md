@@ -49,7 +49,7 @@ Set `HOOP_UI_FIXTURE=1` to open the fixture UI without NBA clips or model weight
 uv run python scripts/build_library.py
 ```
 
-Add reference clips from the **Add clips** form on the Library page, or place clips and sidecars in the inbox and run `uv run python scripts/ingest_library.py`. See [docs/library-ingest.md](docs/library-ingest.md).
+Add reference clips from the Library page highlight clip editor: enter a player name, click the shooter, Find shots, adjust ranges, and ingest. Or place clips and sidecars in the inbox and run `uv run python scripts/ingest_library.py`. See [docs/library-ingest.md](docs/library-ingest.md).
 
 With the default layout, library clips live under `data/library`, processed shots under `data/processed`, and the SQLite catalog at `data/catalog/shots.sqlite`. Set `HOOP_DATA_ROOT` (for example `data` on the host) so the app and `build_library.py` use the same roots. Optional flags `--library-root`, `--processed-root`, and `--catalog-path` override that env var.
 
