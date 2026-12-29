@@ -1,4 +1,4 @@
-"""In-process single-flight upload jobs."""
+"""In-process single-flight upload and library ingest jobs."""
 
 from __future__ import annotations
 
@@ -8,11 +8,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from hoop_vision.api.library_ingest import run_library_ingest
 from hoop_vision.api.payloads import upload_result_payload
 from hoop_vision.app.pipeline import process_upload
+from hoop_vision.library.upload import LibraryUploadRequest
 
 JobStatus = Literal["queued", "running", "succeeded", "failed"]
 JobStage = Literal["upload", "lock", "pose", "match", "done"]
+LibraryIngestStage = Literal["upload", "ingest", "done"]
+
+
+@dataclass
+class LibraryIngestJob:
+    """Mutable in-memory library ingest job state."""
+
+    job_id: str
+    status: JobStatus = "queued"
+    stage: LibraryIngestStage = "upload"
+    error: str | None = None
+    result: dict[str, object] | None = None
 
 
 @dataclass
@@ -37,10 +51,11 @@ class UploadJob:
 
 
 class UploadJobManager:
-    """Runs one upload at a time and tracks job records in memory."""
+    """Runs one upload or library ingest at a time and tracks job records in memory."""
 
     def __init__(self) -> None:
         self._jobs: dict[str, UploadJob] = {}
+        self._ingest_jobs: dict[str, LibraryIngestJob] = {}
         self._slot = threading.Lock()
         self._slot_held = False
         self._jobs_lock = threading.Lock()
@@ -87,7 +102,24 @@ class UploadJobManager:
         with self._jobs_lock:
             return self._jobs.get(job_id)
 
-    def job_snapshot(self, job: UploadJob) -> dict[str, object]:
+    def try_start_library_ingest(self, request: LibraryUploadRequest) -> LibraryIngestJob | None:
+        """Queue a validated library ingest job when the single-flight slot is free."""
+        if not self._slot.acquire(blocking=False):
+            return None
+        self._slot_held = True
+        job = LibraryIngestJob(job_id=str(uuid.uuid4()))
+        with self._jobs_lock:
+            self._ingest_jobs[job.job_id] = job
+        worker = threading.Thread(target=self._run_library_ingest, args=(job, request), daemon=True)
+        worker.start()
+        return job
+
+    def get_library_ingest_job(self, job_id: str) -> LibraryIngestJob | None:
+        """Return a library ingest job by id."""
+        with self._jobs_lock:
+            return self._ingest_jobs.get(job_id)
+
+    def job_snapshot(self, job: UploadJob | LibraryIngestJob) -> dict[str, object]:
         """Return a JSON-ready view of job state."""
         return {
             "job_id": job.job_id,
@@ -131,6 +163,20 @@ class UploadJobManager:
             job.stage = "done"
         finally:
             self._release_slot()
+
+    def _run_library_ingest(self, job: LibraryIngestJob, request: LibraryUploadRequest) -> None:
+        job.status = "running"
+        job.stage = "ingest"
+        try:
+            job.result = run_library_ingest(request)
+            status: JobStatus = "succeeded"
+        except Exception as exc:
+            job.error = str(exc)
+            status = "failed"
+        finally:
+            self._release_slot()
+        job.stage = "done"
+        job.status = status
 
     def _release_slot(self) -> None:
         if self._slot_held:

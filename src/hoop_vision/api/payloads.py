@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -10,6 +11,8 @@ from hoop_vision.app.pipeline import UploadResult
 from hoop_vision.app.view import quality_warning
 from hoop_vision.data.playback import pose_playback_arrays
 from hoop_vision.data.schema import CatalogRow, ShotMeta, ShotRecord
+from hoop_vision.library.ingest import IngestReport
+from hoop_vision.match.library import LibraryPlayer, load_library
 from hoop_vision.match.match import CoachingDeltas, MatchResult
 
 
@@ -132,4 +135,36 @@ def pose_endpoint_payload(record: ShotRecord) -> dict[str, object]:
         "keypoints_2d": ndarray_to_nested_list(joints),
         "scores": ndarray_to_nested_list(scores),
         "timestamps": ndarray_to_nested_list(timestamps),
+    }
+
+
+def library_players_payload(players: Sequence[LibraryPlayer]) -> list[dict[str, str]]:
+    """Serialize library player ids and names."""
+    return [
+        {"player_id": player.player_id, "player_name": player.player_name} for player in players
+    ]
+
+
+def library_ingest_result_payload(report: IngestReport) -> dict[str, object]:
+    """Serialize an ingest report and the players from the rewritten library index."""
+    index_path = report.library_index_path
+    players = [] if index_path is None else load_library(index_path.parent)
+    return {
+        "accepted": report.accepted,
+        "rejected": report.rejected,
+        "skipped": report.skipped,
+        "failed": report.failed,
+        "clips": [
+            {
+                "player_id": clip.player_id,
+                "clip_stem": clip.clip_stem,
+                "status": clip.status,
+                "shot_id": clip.shot_id,
+                "run_id": clip.run_id,
+                "reason": clip.reason,
+            }
+            for clip in report.clips
+        ],
+        "players": library_players_payload(players),
+        "library_written": index_path is not None,
     }

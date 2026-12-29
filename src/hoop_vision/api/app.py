@@ -9,8 +9,10 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse, Response
 
 from hoop_vision.api.jobs import UploadJobManager
+from hoop_vision.api.library_ingest import parse_library_clips
 from hoop_vision.api.payloads import (
     catalog_row_payload,
+    library_players_payload,
     pose_endpoint_payload,
     shot_detail_payload,
 )
@@ -32,6 +34,11 @@ from hoop_vision.ingest.detect import (
     BALL_WEIGHTS_NAME,
     PLAYERS_WEIGHTS_NAME,
     resolve_model_root,
+)
+from hoop_vision.library.upload import (
+    LibraryUploadError,
+    LibraryUploadRequest,
+    validate_library_upload,
 )
 from hoop_vision.match.library import LIBRARY_INDEX_NAME, load_library
 from hoop_vision.pose.extract import pose_weights_path, resolve_pose_device
@@ -220,14 +227,48 @@ def create_app() -> FastAPI:
         index_path = library_root / LIBRARY_INDEX_NAME
         if not index_path.is_file():
             return {"players": [], "missing": True}
-        players = load_library(library_root)
-        return {
-            "players": [
-                {"player_id": player.player_id, "player_name": player.player_name}
-                for player in players
-            ],
-            "missing": False,
-        }
+        return {"players": library_players_payload(load_library(library_root)), "missing": False}
+
+    @app.post("/library/ingest", status_code=202)
+    async def create_library_ingest(
+        files: Annotated[list[UploadFile] | None, File()] = None,
+        player_id: Annotated[str, Form()] = "",
+        player_name: Annotated[str, Form()] = "",
+        source_type: Annotated[str, Form()] = "",
+        shooting_side: Annotated[str, Form()] = "",
+        license: Annotated[str, Form()] = "",
+        source_url: Annotated[str, Form()] = "",
+        provenance: Annotated[str, Form()] = "",
+        clips: Annotated[str, Form()] = "",
+    ) -> dict[str, object]:
+        """Validate uploaded library clips and queue a single-flight ingest job."""
+        videos = [(file.filename or "", await file.read()) for file in files or []]
+        try:
+            request = LibraryUploadRequest(
+                player_id=player_id,
+                player_name=player_name,
+                source_type=source_type,
+                shooting_side=shooting_side,
+                license=license,
+                source_url=source_url,
+                provenance=provenance,
+                clips=parse_library_clips(videos, clips),
+            )
+            validate_library_upload(request)
+        except LibraryUploadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        job = jobs.try_start_library_ingest(request)
+        if job is None:
+            raise HTTPException(status_code=409, detail="another job is already in progress")
+        return {"job_id": job.job_id, "status": "queued"}
+
+    @app.get("/library/ingest/{job_id}")
+    def get_library_ingest(job_id: str) -> dict[str, object]:
+        """Return library ingest job status and result payload."""
+        job = jobs.get_library_ingest_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return jobs.job_snapshot(job)
 
     @app.get("/library/{player_id}")
     def get_library_player(player_id: str) -> dict[str, object]:

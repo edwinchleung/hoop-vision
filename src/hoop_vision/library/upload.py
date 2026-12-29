@@ -60,6 +60,8 @@ def pair_library_upload_clips(
         )
     clips: list[LibraryUploadClip] = []
     for (filename, video_bytes), raw_cues in zip(videos, clip_cues, strict=True):
+        if not isinstance(raw_cues, Mapping):
+            raise LibraryUploadError("each clips entry must be an object")
         try:
             cues = optional_lock_cues_from_mapping(dict(raw_cues))
         except ValueError as exc:
@@ -79,12 +81,31 @@ def pair_library_upload_clips(
     return tuple(clips)
 
 
+def validate_library_upload(request: LibraryUploadRequest) -> None:
+    """Raise LibraryUploadError when the request could not be written to the inbox."""
+    _plan_inbox_clips(request, None)
+
+
 def write_library_inbox_clips(
     request: LibraryUploadRequest,
     *,
     inbox_root: Path | None = None,
 ) -> tuple[Path, ...]:
     """Validate the request, write mp4+sidecar pairs, and return written video paths."""
+    planned = _plan_inbox_clips(request, inbox_root)
+    planned[0][0].parent.mkdir(parents=True, exist_ok=True)
+    for video_path, video_bytes, payload in planned:
+        video_path.write_bytes(video_bytes)
+        video_path.with_suffix(".json").write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    return tuple(video_path for video_path, _, _ in planned)
+
+
+def _plan_inbox_clips(
+    request: LibraryUploadRequest,
+    inbox_root: Path | None,
+) -> list[tuple[Path, bytes, _SidecarPayload]]:
     if not request.clips:
         raise LibraryUploadError("library upload requires at least one clip")
     inbox = Path(inbox_root) if inbox_root is not None else resolve_inbox_root()
@@ -106,14 +127,7 @@ def write_library_inbox_clips(
         raise
     except ValueError as exc:
         raise LibraryUploadError(str(exc)) from exc
-
-    player_dir.mkdir(parents=True, exist_ok=True)
-    for video_path, video_bytes, payload in planned:
-        video_path.write_bytes(video_bytes)
-        video_path.with_suffix(".json").write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-    return tuple(video_path for video_path, _, _ in planned)
+    return planned
 
 
 def ingest_library_upload(
