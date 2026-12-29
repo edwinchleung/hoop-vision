@@ -93,18 +93,27 @@ def _request(*clips: LibraryUploadClip) -> LibraryUploadRequest:
     )
 
 
-def _ingest(tmp_path: Path, request: LibraryUploadRequest) -> IngestReport:
+def _failing_processor(clip: LibraryClip, video_path: Path) -> ShotRecord:
+    raise RuntimeError("no shooter")
+
+
+def _ingest(
+    tmp_path: Path,
+    request: LibraryUploadRequest,
+    process_clip: InboxProcessClip | None = None,
+) -> IngestReport:
     processed_root = tmp_path / "processed"
     catalog_path = tmp_path / "catalog" / "shots.sqlite"
-    return ingest_library_upload(
+    upload = ingest_library_upload(
         request,
         inbox_root=tmp_path / "inbox",
         library_root=tmp_path / "library",
         processed_root=processed_root,
         catalog_path=catalog_path,
         report_root=tmp_path / "artifacts" / "library_ingest",
-        process_clip=_accepting_processor(processed_root, catalog_path),
+        process_clip=process_clip or _accepting_processor(processed_root, catalog_path),
     )
+    return upload.report
 
 
 def test_one_clip_writes_inbox_pair_and_ingests(tmp_path: Path) -> None:
@@ -158,6 +167,57 @@ def test_existing_stem_collision_uses_suffix(tmp_path: Path, existing: str) -> N
 
     assert [path.name for path in paths] == ["shot1-2.mp4", "shot1-3.mp4"]
     assert (player_dir / existing).read_bytes() == b"existing"
+
+
+def test_retry_replaces_failed_inbox_pair(tmp_path: Path) -> None:
+    """Resubmitting a failed clip rewrites the same inbox pair with the new cues."""
+    assert _ingest(tmp_path, _request(), _failing_processor).failed == 1
+
+    report = _ingest(tmp_path, _request(replace(_clip(), jersey_number=30)))
+
+    player_dir = tmp_path / "inbox" / "curry"
+    assert sorted(path.name for path in player_dir.iterdir()) == ["shot1.json", "shot1.mp4"]
+    sidecar = load_inbox_sidecar(player_dir / "shot1.json", folder_player_id="curry")
+    assert sidecar.lock_cues.jersey_number == 30
+    assert report.accepted == 1
+    assert report.clips[0].shot_id == "curry-shot1"
+
+
+def test_retry_replaces_rejected_suffixed_pair(tmp_path: Path) -> None:
+    """A rejected clip stored under a suffix is replaced without touching the accepted one."""
+    _ingest(tmp_path, _request(_clip(video_bytes=b"first")))
+    second = _clip(video_bytes=b"second")
+    accept = _accepting_processor(tmp_path / "processed", tmp_path / "catalog" / "shots.sqlite")
+
+    def reject(clip: LibraryClip, video_path: Path) -> ShotRecord:
+        record = accept(clip, video_path)
+        return replace(record, shot=replace(record.shot, base_features={}))
+
+    assert _ingest(tmp_path, _request(second), reject).rejected == 1
+    player_dir = tmp_path / "inbox" / "curry"
+
+    paths = write_library_inbox_clips(
+        _request(second, second),
+        inbox_root=tmp_path / "inbox",
+        library_root=tmp_path / "library",
+    )
+
+    assert [path.name for path in paths] == ["shot1-2.mp4", "shot1-3.mp4"]
+    assert (player_dir / "shot1.mp4").read_bytes() == b"first"
+
+
+def test_different_video_does_not_replace_failed_pair(tmp_path: Path) -> None:
+    """A different video with the same stem still gets a suffix."""
+    _ingest(tmp_path, _request(), _failing_processor)
+
+    (path,) = write_library_inbox_clips(
+        _request(_clip(video_bytes=b"other")),
+        inbox_root=tmp_path / "inbox",
+        library_root=tmp_path / "library",
+    )
+
+    assert path.name == "shot1-2.mp4"
+    assert (tmp_path / "inbox" / "curry" / "shot1.mp4").read_bytes() == b"clip-bytes"
 
 
 def test_clip_stem_is_sanitized(tmp_path: Path) -> None:

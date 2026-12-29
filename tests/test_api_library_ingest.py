@@ -15,9 +15,14 @@ from starlette.testclient import TestClient
 from hoop_vision.api import create_app
 from hoop_vision.app.pipeline import process_upload
 from hoop_vision.data.records import load_shot
-from hoop_vision.library.ingest import IngestReport
 from hoop_vision.library.sidecar import load_inbox_sidecar
-from hoop_vision.library.upload import LibraryUploadRequest, ingest_library_upload
+from hoop_vision.library.upload import (
+    LibraryUploadClip,
+    LibraryUploadRequest,
+    LibraryUploadResult,
+    ingest_library_upload,
+    write_library_inbox_clips,
+)
 from hoop_vision.match.build import LibraryClip
 
 _FORM = {
@@ -139,6 +144,7 @@ def test_fixture_ingest_rebuilds_library(client: TestClient, data_root: Path) ->
     assert clip["clip_stem"] == "shot1"
     assert clip["status"] == "accepted"
     assert clip["shot_id"] == "tatum-shot1"
+    assert result["uploaded_statuses"] == ["accepted"]
     expected_players = [{"player_id": "tatum", "player_name": "Jayson Tatum"}]
     assert result["players"] == expected_players
     assert result["library_written"] is True
@@ -181,6 +187,19 @@ def test_two_clips_with_cues_are_accepted(client: TestClient, data_root: Path) -
     assert first.lock_cues.click_frame == 3
     assert second.lock_cues.jersey_number == 0
     assert second.provenance == "club practice"
+
+
+def test_fixture_ingest_only_processes_uploaded_clips(client: TestClient, data_root: Path) -> None:
+    """Fixture ingest leaves unrelated pending inbox clips alone."""
+    write_library_inbox_clips(
+        LibraryUploadRequest(**_FORM, clips=(LibraryUploadClip("pending.mp4", b"pending"),))
+    )
+
+    finished = _finish_ingest(client, _post_ingest(client))
+
+    assert finished["status"] == "succeeded"
+    assert [clip["clip_stem"] for clip in finished["result"]["clips"]] == ["shot1"]
+    assert not (data_root / "processed" / "tatum-pending").exists()
 
 
 @pytest.mark.parametrize(
@@ -284,7 +303,7 @@ def test_ingest_crash_fails_job_and_frees_slot(
 ) -> None:
     """An exception from ingest marks the job failed and releases the work slot."""
 
-    def crash(request: LibraryUploadRequest, **kwargs: object) -> IngestReport:
+    def crash(request: LibraryUploadRequest, **kwargs: object) -> LibraryUploadResult:
         raise RuntimeError("ledger unreadable")
 
     monkeypatch.setattr(_INGEST, crash)
@@ -307,18 +326,22 @@ def test_live_ingest_uses_default_processor_and_reports_clip_failures(
     def broken_clip(clip: LibraryClip, video_path: Path) -> object:
         raise RuntimeError("no shooter")
 
-    def fake_live(request: LibraryUploadRequest, **kwargs: object) -> IngestReport:
+    def fake_live(request: LibraryUploadRequest, **kwargs: object) -> LibraryUploadResult:
         seen.append(kwargs["process_clip"])
         kwargs["process_clip"] = broken_clip
         return ingest_library_upload(request, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(_INGEST, fake_live)
+    write_library_inbox_clips(
+        LibraryUploadRequest(**_FORM, clips=(LibraryUploadClip("pending.mp4", b"pending"),))
+    )
     finished = _finish_ingest(client, _post_ingest(client))
 
     assert seen == [None]
     assert finished["status"] == "succeeded"
     result = finished["result"]
-    assert result["failed"] == 1
+    assert result["failed"] == 2
+    assert result["uploaded_statuses"] == ["failed"]
     assert result["clips"][0]["reason"] == "no shooter"
     assert result["players"] == []
     assert result["library_written"] is False

@@ -30,4 +30,4 @@ Each processed shot is `data/processed/{shot_id}/{run_id}/` with `meta.json`, `p
 
 Local host: FastAPI on port `8000`, Next.js on port `3000`. Compose publishes the web app on `HOOP_PORT` (default `8501`) and keeps API port `8000` inside the stack. The browser talks only to Next `/api/*`.
 
-Fixture UI (`HOOP_UI_FIXTURE=1`) skips live lock/pose/library. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. See [harness.md](harness.md) and [models.md](models.md).
+Fixture UI (`HOOP_UI_FIXTURE=1`) skips live lock/pose/library for Creator uploads. Library ingest in fixture mode writes synthetic shots for the uploaded clips into the configured data root and rebuilds its `library.json`, so manual fixture ingest should use a separate `HOOP_DATA_ROOT`. Live processing needs detector weights, `rtmw3d-x.onnx`, and `data/library/library.json`. See [harness.md](harness.md) and [models.md](models.md).

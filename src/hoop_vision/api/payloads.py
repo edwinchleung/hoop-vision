@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -11,7 +12,7 @@ from hoop_vision.app.pipeline import UploadResult
 from hoop_vision.app.view import quality_warning
 from hoop_vision.data.playback import pose_playback_arrays
 from hoop_vision.data.schema import CatalogRow, ShotMeta, ShotRecord
-from hoop_vision.library.ingest import IngestReport
+from hoop_vision.library.upload import LibraryUploadResult
 from hoop_vision.match.library import LibraryPlayer, load_library
 from hoop_vision.match.match import CoachingDeltas, MatchResult
 
@@ -145,8 +146,13 @@ def library_players_payload(players: Sequence[LibraryPlayer]) -> list[dict[str, 
     ]
 
 
-def library_ingest_result_payload(report: IngestReport) -> dict[str, object]:
-    """Serialize an ingest report and the players from the rewritten library index."""
+def library_ingest_result_payload(upload: LibraryUploadResult) -> dict[str, object]:
+    """Serialize an upload's ingest report and the players from the rewritten library index."""
+    report = upload.report
+    statuses: dict[tuple[str, str], str] = {}
+    for clip in report.clips:
+        key = (os.path.normcase(clip.player_id), os.path.normcase(clip.clip_stem))
+        statuses.setdefault(key, clip.status)
     index_path = report.library_index_path
     players = [] if index_path is None else load_library(index_path.parent)
     return {
@@ -164,6 +170,10 @@ def library_ingest_result_payload(report: IngestReport) -> dict[str, object]:
                 "reason": clip.reason,
             }
             for clip in report.clips
+        ],
+        "uploaded_statuses": [
+            statuses[(os.path.normcase(path.parent.name), os.path.normcase(path.stem))]
+            for path in upload.video_paths
         ],
         "players": library_players_payload(players),
         "library_written": index_path is not None,

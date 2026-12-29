@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Surface } from "@/components/ui/surface";
 import type { NaturalPoint } from "@/lib/click-map";
+import { fetchStatus } from "@/lib/client-api";
 import { cn } from "@/lib/cn";
 import {
   LibraryIngestJobSchema,
@@ -143,8 +144,13 @@ async function startIngest(input: {
   return body.job_id;
 }
 
+class MissingIngestJobError extends Error {}
+
 async function fetchIngestJob(jobId: string): Promise<LibraryIngestJob> {
   const response = await fetch(`/api/library/ingest/${jobId}`, { cache: "no-store" });
+  if (response.status === 404) {
+    throw new MissingIngestJobError("Ingest job is no longer available.");
+  }
   if (!response.ok) {
     throw new Error("Failed to load ingest job status");
   }
@@ -153,6 +159,13 @@ async function fetchIngestJob(jobId: string): Promise<LibraryIngestJob> {
     throw new Error("Unexpected ingest job payload from API");
   }
   return parsed.data;
+}
+
+function clipsToRetry(clips: SelectedClip[], result: LibraryIngestResult): SelectedClip[] {
+  return clips.filter((_, index) => {
+    const status = result.uploaded_statuses[index];
+    return status === "failed" || status === "rejected";
+  });
 }
 
 function ClipPreview({
@@ -225,12 +238,13 @@ function ClipPreview({
 }
 
 function IngestOutcomes({ result }: { result: LibraryIngestResult }) {
+  const clean = result.library_written && result.failed === 0 && result.rejected === 0;
   return (
     <section aria-labelledby="ingest-outcomes-heading" className="space-y-3">
       <h3 id="ingest-outcomes-heading" className="text-base font-semibold text-ink">
         Ingest results
       </h3>
-      <StatusBanner tone={result.library_written ? "success" : "warning"}>
+      <StatusBanner tone={clean ? "success" : "warning"}>
         {result.library_written
           ? "Library rebuilt from accepted ingest records."
           : "Library index was not written."}{" "}
@@ -270,6 +284,11 @@ export function LibraryIngestForm() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [clearedJobId, setClearedJobId] = useState<string | null>(null);
 
+  const statusQuery = useQuery({
+    queryKey: ["settings-status"],
+    queryFn: () => fetchStatus(),
+  });
+
   const ingestMutation = useMutation({
     mutationFn: startIngest,
     onSuccess: setJobId,
@@ -281,7 +300,11 @@ export function LibraryIngestForm() {
     enabled: jobId !== null,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (status === "succeeded" || status === "failed" || query.state.status === "error") {
+      if (
+        status === "succeeded" ||
+        status === "failed" ||
+        query.state.error instanceof MissingIngestJobError
+      ) {
         return false;
       }
       return 800;
@@ -289,19 +312,21 @@ export function LibraryIngestForm() {
   });
 
   const activeJob = jobQuery.data;
+  const jobMissing = jobQuery.error instanceof MissingIngestJobError;
   const jobActive =
     jobId !== null &&
-    !jobQuery.isError &&
+    !jobMissing &&
     (activeJob === undefined ||
       activeJob.status === "queued" ||
       activeJob.status === "running");
   const result = activeJob?.status === "succeeded" ? activeJob.result : null;
   const libraryWritten = result?.library_written === true;
 
-  if (activeJob?.status === "succeeded" && jobId !== clearedJobId) {
+  if (result && jobId !== clearedJobId) {
+    const retry = clipsToRetry(clips, result);
     setClearedJobId(jobId);
-    setClips([]);
-    setActiveId(null);
+    setClips(retry);
+    setActiveId(retry[0]?.id ?? null);
   }
 
   useEffect(() => {
@@ -315,6 +340,9 @@ export function LibraryIngestForm() {
   const errorMessage = formError ?? ingestMutation.error?.message ?? null;
 
   const addFiles = (files: FileList | null) => {
+    if (busy) {
+      return;
+    }
     const picked = Array.from(files ?? []);
     const accepted = picked.filter((file) => file.name.toLowerCase().endsWith(".mp4"));
     setFormError(
@@ -369,6 +397,14 @@ export function LibraryIngestForm() {
           </p>
         </div>
 
+        {statusQuery.data?.fixture ? (
+          <StatusBanner tone="warning">
+            Fixture mode ingest writes synthetic shots into the configured data root
+            and rebuilds its library index. Use a separate HOOP_DATA_ROOT for manual
+            fixture ingest.
+          </StatusBanner>
+        ) : null}
+
         <form noValidate onSubmit={submit} className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2">
             {PLAYER_FIELDS.map((field) => (
@@ -419,9 +455,17 @@ export function LibraryIngestForm() {
               event.preventDefault();
               addFiles(event.dataTransfer.files);
             }}
-            className="rounded-xl border border-dashed border-line bg-canvas px-6 py-10 text-center focus-within:ring-2 focus-within:ring-accent"
+            className={cn(
+              "rounded-xl border border-dashed border-line bg-canvas px-6 py-10 text-center focus-within:ring-2 focus-within:ring-accent",
+              busy && "opacity-50",
+            )}
           >
-            <label className="flex cursor-pointer flex-col items-center gap-2">
+            <label
+              className={cn(
+                "flex flex-col items-center gap-2",
+                busy ? "cursor-not-allowed" : "cursor-pointer",
+              )}
+            >
               <span className="text-base font-medium text-ink">
                 Drop clips or browse
               </span>
@@ -430,6 +474,7 @@ export function LibraryIngestForm() {
                 type="file"
                 multiple
                 accept=".mp4,video/mp4"
+                disabled={busy}
                 className="sr-only"
                 onChange={(event) => {
                   addFiles(event.target.files);
@@ -440,7 +485,7 @@ export function LibraryIngestForm() {
           </div>
 
           {activeClip ? (
-            <div className="space-y-4">
+            <fieldset disabled={busy} className="min-w-0 space-y-4 disabled:opacity-50">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 {clips.length > 1 ? (
                   <div role="group" aria-label="Selected clips" className="flex flex-wrap gap-2">
@@ -517,7 +562,7 @@ export function LibraryIngestForm() {
                   />
                 </Field>
               </div>
-            </div>
+            </fieldset>
           ) : null}
 
           <StatusBanner tone="warning">
@@ -547,8 +592,11 @@ export function LibraryIngestForm() {
               : "Ingest queued…"}
           </StatusBanner>
         ) : null}
-        {jobQuery.isError ? (
-          <StatusBanner tone="danger">{jobQuery.error.message}</StatusBanner>
+        {jobActive && jobQuery.isError ? (
+          <StatusBanner tone="warning">{jobQuery.error.message}. Retrying…</StatusBanner>
+        ) : null}
+        {jobMissing ? (
+          <StatusBanner tone="danger">{jobQuery.error?.message}</StatusBanner>
         ) : null}
         {activeJob?.status === "failed" ? (
           <StatusBanner tone="danger">

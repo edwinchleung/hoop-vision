@@ -63,7 +63,13 @@ Each clip has optional lock cues: a click on a preview frame, a jersey number, a
 
 Submitting sends `POST /library/ingest` to FastAPI through the Next `/api/library/ingest` proxy. The request carries the repeated `files`, the shared fields, and a `clips` JSON array of per-clip cues in the same order. Invalid input returns `400`. Ingest shares one work slot with Creator uploads, so a submit while either is running returns `409`.
 
-The job writes each clip and its sidecar under `{inbox}/{player_id}/`, adding a numeric suffix when a stem is already taken, and then runs the inbox ingest. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes. Because ingest scans the whole inbox, earlier clips can appear as `skipped`. A successful ingest rebuilds `library.json` from accepted ledger records only, refreshes the player list, and clears the selected clips.
+The job writes each clip and its sidecar under `{inbox}/{player_id}/` and then runs the inbox ingest. When a stem is already taken, the job adds a numeric suffix. A retry of the same video for the same player and filename stem replaces that video's `failed` or `rejected` inbox pair in place.
+
+Each web submit runs ingest over the whole inbox, so other pending or failed inbox clips can be processed too, and earlier clips can appear as `skipped`. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes. The result's `uploaded_statuses` lists the outcome of each uploaded clip in upload order.
+
+A successful ingest rebuilds `library.json` from accepted ledger records only and refreshes the player list. The form clears clips that were `accepted` or `skipped`. Clips that were `failed` or `rejected` stay selected with their cues so you can correct them and submit again. A `rejected` clip resubmitted without changes is `skipped` on the next run.
+
+In fixture mode (`HOOP_UI_FIXTURE=1`), the job processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
 
 ## Resume
 

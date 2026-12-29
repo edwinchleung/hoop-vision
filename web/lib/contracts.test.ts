@@ -148,6 +148,7 @@ const FIXTURE_INGEST_JOB = {
         reason: "no shooter",
       },
     ],
+    uploaded_statuses: ["accepted", "failed"],
     players: [{ player_id: "tatum", player_name: "Jayson Tatum" }],
     library_written: true,
   },

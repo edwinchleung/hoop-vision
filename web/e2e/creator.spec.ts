@@ -270,16 +270,18 @@ test.describe("Creator fixture parity", () => {
   // Runs last: ingest rebuilds library.json and drops the fixture players.
   test("library ingest adds a player and clears the selected clips", async ({
     page,
-  }) => {
+  }, testInfo) => {
     const mp4 = tinyMp4Buffer();
+    const playerId = `ingest_star_${testInfo.retry}`;
+    const playerName = `Ingest Star ${testInfo.retry}`;
     await page.goto(appUrl("/library"));
     await expect(page.getByRole("heading", { name: "Add clips" })).toBeVisible();
     await expect(page.locator('a[href^="/library/"]').first()).toBeVisible({
       timeout: 15_000,
     });
 
-    await page.getByLabel("Player ID (required)").fill("ingest_star");
-    await page.getByLabel("Player name (required)").fill("Ingest Star");
+    await page.getByLabel("Player ID (required)").fill(playerId);
+    await page.getByLabel("Player name (required)").fill(playerName);
     await page.getByLabel("License (required)").fill("owned-self-capture");
     await page.getByLabel("Provenance").fill("club practice");
     await page.locator('input[type="file"]').setInputFiles({
@@ -293,9 +295,10 @@ test.describe("Creator fixture parity", () => {
     const ingestButton = page.getByRole("button", { name: "Ingest clips" });
     await ingestButton.click();
 
-    await expect(page.getByRole("link", { name: /Ingest Star/ })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Ingest results" })).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page.locator(`a[href="/library/${playerId}"]`)).toContainText(playerName);
     await expect(selectedClip).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Remove clip" })).toHaveCount(0);
     await expect(ingestButton).toBeDisabled();

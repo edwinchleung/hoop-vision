@@ -8,13 +8,21 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hoop_vision.data.paths import resolve_inbox_root
+from hoop_vision.data.paths import resolve_inbox_root, resolve_library_root
 from hoop_vision.data.schema import require_path_id
 from hoop_vision.ingest.cues import LockCues, optional_lock_cues_from_mapping
-from hoop_vision.library.ingest import InboxProcessClip, IngestReport, ingest_inbox
+from hoop_vision.library.ingest import (
+    InboxProcessClip,
+    IngestReport,
+    clip_content_hash,
+    ingest_inbox,
+)
+from hoop_vision.library.ledger import LEDGER_NAME, IngestLedger
 from hoop_vision.library.sidecar import InboxSidecar, parse_inbox_sidecar
+from hoop_vision.versioning import PIPELINE_VERSION
 
 _UNSAFE_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+_RETRYABLE_STATUSES = frozenset({"failed", "rejected"})
 _SidecarPayload = dict[str, str | int | float]
 
 
@@ -47,6 +55,14 @@ class LibraryUploadRequest:
     source_url: str = ""
     provenance: str = ""
     clips: tuple[LibraryUploadClip, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryUploadResult:
+    """Ingest report plus the inbox video paths written for this upload, in clip order."""
+
+    report: IngestReport
+    video_paths: tuple[Path, ...]
 
 
 def pair_library_upload_clips(
@@ -83,16 +99,21 @@ def pair_library_upload_clips(
 
 def validate_library_upload(request: LibraryUploadRequest) -> None:
     """Raise LibraryUploadError when the request could not be written to the inbox."""
-    _plan_inbox_clips(request, None)
+    _plan_inbox_clips(request, None, None)
 
 
 def write_library_inbox_clips(
     request: LibraryUploadRequest,
     *,
     inbox_root: Path | None = None,
+    library_root: Path | None = None,
 ) -> tuple[Path, ...]:
-    """Validate the request, write mp4+sidecar pairs, and return written video paths."""
-    planned = _plan_inbox_clips(request, inbox_root)
+    """Validate the request, write mp4+sidecar pairs, and return written video paths.
+
+    With library_root, a retry of the same video replaces its failed or rejected inbox pair.
+    """
+    ledger = None if library_root is None else IngestLedger.load(Path(library_root) / LEDGER_NAME)
+    planned = _plan_inbox_clips(request, inbox_root, ledger)
     planned[0][0].parent.mkdir(parents=True, exist_ok=True)
     for video_path, video_bytes, payload in planned:
         video_path.write_bytes(video_bytes)
@@ -105,6 +126,7 @@ def write_library_inbox_clips(
 def _plan_inbox_clips(
     request: LibraryUploadRequest,
     inbox_root: Path | None,
+    ledger: IngestLedger | None,
 ) -> list[tuple[Path, bytes, _SidecarPayload]]:
     if not request.clips:
         raise LibraryUploadError("library upload requires at least one clip")
@@ -114,10 +136,11 @@ def _plan_inbox_clips(
         player_dir = inbox / player_id
         planned: list[tuple[Path, bytes, _SidecarPayload]] = []
         taken = _taken_stems(player_dir)
+        retryable = _retryable_videos(player_dir, ledger) if ledger is not None else {}
         for clip in request.clips:
             if not clip.video_bytes:
                 raise LibraryUploadError(f"clip {clip.filename!r} is empty")
-            stem = _free_stem(_clip_stem(clip.filename), taken)
+            stem = _free_stem(_clip_stem(clip.filename), clip.video_bytes, taken, retryable)
             require_path_id(f"{player_id}-{stem}", "shot_id")
             taken.add(stem.casefold())
             planned.append(
@@ -139,17 +162,21 @@ def ingest_library_upload(
     catalog_path: Path | None = None,
     report_root: Path | None = None,
     process_clip: InboxProcessClip | None = None,
-) -> IngestReport:
+    uploaded_only: bool = False,
+) -> LibraryUploadResult:
     """Write inbox clips then run ingest_inbox with the same path overrides."""
-    write_library_inbox_clips(request, inbox_root=inbox_root)
-    return ingest_inbox(
+    library = Path(library_root) if library_root is not None else resolve_library_root()
+    video_paths = write_library_inbox_clips(request, inbox_root=inbox_root, library_root=library)
+    report = ingest_inbox(
         inbox_root=inbox_root,
         library_root=library_root,
         processed_root=processed_root,
         catalog_path=catalog_path,
         report_root=report_root,
         process_clip=process_clip,
+        only_videos=video_paths if uploaded_only else None,
     )
+    return LibraryUploadResult(report=report, video_paths=video_paths)
 
 
 def _clip_stem(filename: str) -> str:
@@ -172,10 +199,34 @@ def _taken_stems(player_dir: Path) -> set[str]:
     }
 
 
-def _free_stem(stem: str, taken: set[str]) -> str:
+def _retryable_videos(player_dir: Path, ledger: IngestLedger) -> dict[str, Path]:
+    if not player_dir.is_dir():
+        return {}
+    files = {child.name: child for child in player_dir.iterdir() if child.is_file()}
+    retryable: dict[str, Path] = {}
+    for video_path in files.values():
+        sidecar_path = files.get(f"{video_path.stem}.json")
+        if video_path.suffix != ".mp4" or sidecar_path is None:
+            continue
+        entry = ledger.lookup(clip_content_hash(video_path, sidecar_path), PIPELINE_VERSION)
+        if entry is not None and entry.status in _RETRYABLE_STATUSES:
+            retryable[video_path.stem.casefold()] = video_path
+    return retryable
+
+
+def _free_stem(
+    stem: str,
+    video_bytes: bytes,
+    taken: set[str],
+    retryable: dict[str, Path],
+) -> str:
     candidate = stem
     suffix = 1
     while candidate.casefold() in taken:
+        existing = retryable.get(candidate.casefold())
+        if existing is not None and existing.read_bytes() == video_bytes:
+            del retryable[candidate.casefold()]
+            return existing.stem
         suffix += 1
         candidate = f"{stem}-{suffix}"
     return candidate

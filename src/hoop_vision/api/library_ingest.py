@@ -50,15 +50,17 @@ def parse_library_clips(
 def run_library_ingest(request: LibraryUploadRequest) -> dict[str, object]:
     """Write and ingest a library upload, using synthetic shots in fixture mode."""
     processed_root, catalog_path = resolve_data_roots()
-    report = ingest_library_upload(
+    fixture = fixture_mode()
+    upload = ingest_library_upload(
         request,
         inbox_root=resolve_inbox_root(),
         library_root=resolve_library_root(),
         processed_root=processed_root,
         catalog_path=catalog_path,
-        process_clip=(_fixture_processor(processed_root, catalog_path) if fixture_mode() else None),
+        process_clip=(_fixture_processor(processed_root, catalog_path) if fixture else None),
+        uploaded_only=fixture,
     )
-    return library_ingest_result_payload(report)
+    return library_ingest_result_payload(upload)
 
 
 def _fixture_processor(processed_root: Path, catalog_path: Path) -> InboxProcessClip:

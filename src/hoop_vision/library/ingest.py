@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,8 +73,12 @@ def ingest_inbox(
     catalog_path: Path | None = None,
     report_root: Path | None = None,
     process_clip: InboxProcessClip | None = None,
+    only_videos: Collection[Path] | None = None,
 ) -> IngestReport:
-    """Scan the inbox, isolate clip failures, and rebuild library.json from accepted records."""
+    """Scan the inbox, isolate clip failures, and rebuild library.json from accepted records.
+
+    When only_videos is given, clips outside that set are left untouched.
+    """
     inbox = Path(inbox_root) if inbox_root is not None else resolve_inbox_root()
     library = Path(library_root) if library_root is not None else resolve_library_root()
     processed_dir, catalog_file = resolve_builder_roots(
@@ -94,6 +98,8 @@ def ingest_inbox(
     )
     outcomes: list[ClipOutcome] = []
     for clip in scan_inbox(inbox):
+        if only_videos is not None and clip.video_path not in only_videos:
+            continue
         outcomes.append(
             _ingest_one_clip(
                 clip,
@@ -136,7 +142,7 @@ def _ingest_one_clip(
     processed_root: Path,
     catalog_path: Path,
 ) -> ClipOutcome:
-    content_hash = _clip_content_hash(clip.video_path, clip.sidecar_path)
+    content_hash = clip_content_hash(clip.video_path, clip.sidecar_path)
     skipped = ledger.skip_entry(content_hash, PIPELINE_VERSION)
     if skipped is not None and _skip_is_valid(
         skipped, processed_root=processed_root, catalog_path=catalog_path
@@ -403,7 +409,8 @@ def _count_statuses(outcomes: list[ClipOutcome]) -> dict[str, int]:
     return counts
 
 
-def _clip_content_hash(video_path: Path | None, sidecar_path: Path | None) -> str:
+def clip_content_hash(video_path: Path | None, sidecar_path: Path | None) -> str:
+    """Return the ledger content hash for an inbox video and sidecar."""
     parts: list[str] = []
     for path in (video_path, sidecar_path):
         if path is not None and path.is_file() and path.stat().st_size > 0:

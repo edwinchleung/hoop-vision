@@ -175,10 +175,12 @@ export const UploadJobSchema = z.object({
 
 export type UploadJob = z.infer<typeof UploadJobSchema>;
 
+const libraryIngestStatusSchema = z.enum(["accepted", "rejected", "skipped", "failed"]);
+
 const libraryIngestClipSchema = z.object({
   player_id: z.string(),
   clip_stem: z.string(),
-  status: z.enum(["accepted", "rejected", "skipped", "failed"]),
+  status: libraryIngestStatusSchema,
   shot_id: z.string().nullable(),
   run_id: z.string().nullable(),
   reason: z.string().nullable(),
@@ -190,6 +192,7 @@ export const LibraryIngestResultSchema = z.object({
   skipped: z.number(),
   failed: z.number(),
   clips: z.array(libraryIngestClipSchema),
+  uploaded_statuses: z.array(libraryIngestStatusSchema),
   players: z.array(LibraryPlayerSummarySchema),
   library_written: z.boolean(),
 });
