@@ -8,6 +8,8 @@ import cv2
 import numpy as np
 import pytest
 
+from hoop_vision.ingest.phone import PersonBox
+from hoop_vision.library.propose import propose_shot_ranges
 from hoop_vision.library.split import (
     MAX_SOURCE_SECONDS,
     attempt_windows,
@@ -219,3 +221,83 @@ def test_source_of_exactly_five_minutes_is_allowed() -> None:
     frame_count = int(MAX_SOURCE_SECONDS * fps)
     require_source_duration(frame_count, fps)
     assert source_duration_seconds(frame_count, fps) == MAX_SOURCE_SECONDS
+
+
+class _LockResult:
+    def __init__(self, crop_boxes: list[PersonBox]) -> None:
+        self.crop_boxes = crop_boxes
+
+
+def _live_propose_video(tmp_path: Path, frame_count: int = 20) -> Path:
+    source = tmp_path / "highlight.mp4"
+    _write_mp4(source, _solid_frames(frame_count, 40, size=32))
+    return source
+
+
+def _lock_ok(frames: list[np.ndarray], *_args: object, **_kwargs: object) -> _LockResult:
+    box = PersonBox(0.0, 0.0, 16.0, 16.0)
+    return _LockResult([box] * len(frames))
+
+
+def test_propose_skips_scene_when_lock_raises_value_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+
+    def lock_fail(*_args: object, **_kwargs: object) -> _LockResult:
+        raise ValueError("click missed every person box")
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=4,
+        lock_scene=lock_fail,
+        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(frame_count=len(frames)),
+    )
+    assert result["ranges"] == []
+
+
+def test_propose_skips_scene_when_pose_raises_value_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+
+    def pose_fail(_frames: list[np.ndarray], _boxes: list[PersonBox]) -> np.ndarray:
+        raise ValueError("frames and crop_boxes must have the same length")
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=4,
+        lock_scene=_lock_ok,
+        pose_scene=pose_fail,
+    )
+    assert result["ranges"] == []
+
+
+def test_propose_does_not_swallow_attempt_windows_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+
+    def windows_fail(*_args: object, **_kwargs: object) -> list[tuple[int, int]]:
+        raise TypeError("bad joint array")
+
+    monkeypatch.setattr("hoop_vision.library.propose.attempt_windows", windows_fail)
+    with pytest.raises(TypeError, match="bad joint array"):
+        propose_shot_ranges(
+            source,
+            source_type="phone",
+            shooting_side="right",
+            click_xy=(8.0, 8.0),
+            click_frame=4,
+            lock_scene=_lock_ok,
+            pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(frame_count=len(frames)),
+        )

@@ -79,15 +79,15 @@ def propose_shot_ranges(
                 pose_model=pose_model,
                 pose_scene=pose_scene,
             )
-            windows = attempt_windows(
-                keypoints_2d,
-                shooting_side,
-                fps=fps,
-                scene_start=start,
-                scene_end=end,
-            )
-        except Exception:
+        except (ValueError, FileNotFoundError, RuntimeError):
             continue
+        windows = attempt_windows(
+            keypoints_2d,
+            shooting_side,
+            fps=fps,
+            scene_start=start,
+            scene_end=end,
+        )
         for window_start, window_end in windows:
             proposed.append({"start_frame": window_start, "end_frame": window_end})
     proposed.sort(key=lambda item: item["start_frame"])
