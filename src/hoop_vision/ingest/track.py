@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +18,7 @@ from hoop_vision.ingest.detect import (
     _union_boxes,
     resolve_model_root,
 )
+from hoop_vision.ingest.frames import FrameSource, close_frame_iterator, open_frame_source
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.ingest.tracked import TrackedPerson
 
@@ -54,7 +55,7 @@ def resolve_tracker_config(model_root: str | Path | None = None) -> str:
 
 
 def track_players(
-    frames: Sequence[np.ndarray],
+    frames: FrameSource | Iterable[np.ndarray],
     detector: BasketballDetector,
     *,
     model_root: str | Path | None = None,
@@ -63,15 +64,37 @@ def track_players(
     tracker = resolve_tracker_config(model_root)
     model = detector.player_model
     tracked_frames: list[list[TrackedPerson]] = []
-    for index, frame in enumerate(frames):
-        results = model.track(
-            frame,
-            persist=index > 0,
-            tracker=tracker,
-            verbose=False,
-        )
-        tracked_frames.append(_merge_tracked_people(_tracked_people_from_results(model, results)))
+    frame_iter = open_frame_source(frames)
+    try:
+        for index, frame in enumerate(frame_iter):
+            tracked_frames.append(
+                track_players_on_frame(
+                    model,
+                    frame,
+                    persist=index > 0,
+                    tracker=tracker,
+                )
+            )
+    finally:
+        close_frame_iterator(frame_iter)
     return tracked_frames
+
+
+def track_players_on_frame(
+    model: object,
+    frame: np.ndarray,
+    *,
+    persist: bool,
+    tracker: str,
+) -> list[TrackedPerson]:
+    """Track players on one BGR frame and merge stacked partial-body boxes."""
+    results = model.track(
+        frame,
+        persist=persist,
+        tracker=tracker,
+        verbose=False,
+    )
+    return _merge_tracked_people(_tracked_people_from_results(model, results))
 
 
 def _write_botsort_reid_config(reid_path: Path) -> str:

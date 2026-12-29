@@ -317,9 +317,18 @@ def _live_propose_video(tmp_path: Path, frame_count: int = 20) -> Path:
     return source
 
 
-def _lock_ok(frames: list[np.ndarray], *_args: object, **_kwargs: object) -> _LockResult:
+def _scene_frames(frames: object) -> list[np.ndarray]:
+    if callable(frames):
+        frames = frames()
+    if isinstance(frames, list):
+        return frames
+    return list(frames)  # type: ignore[arg-type]
+
+
+def _lock_ok(frames: object, *_args: object, **_kwargs: object) -> _LockResult:
     box = PersonBox(0.0, 0.0, 16.0, 16.0)
-    return _LockResult([box] * len(frames))
+    decoded = _scene_frames(frames)
+    return _LockResult([box] * len(decoded))
 
 
 def test_propose_skips_scene_when_lock_raises_value_error(
@@ -338,7 +347,9 @@ def test_propose_skips_scene_when_lock_raises_value_error(
         click_xy=(8.0, 8.0),
         click_frame=4,
         lock_scene=lock_fail,
-        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(frame_count=len(frames)),
+        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
+            frame_count=len(_scene_frames(frames))
+        ),
     )
     assert result["ranges"] == []
 
@@ -349,7 +360,7 @@ def test_propose_skips_scene_when_pose_raises_value_error(
     monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
     source = _live_propose_video(tmp_path)
 
-    def pose_fail(_frames: list[np.ndarray], _boxes: list[PersonBox]) -> np.ndarray:
+    def pose_fail(_frames: object, _boxes: list[PersonBox]) -> np.ndarray:
         raise ValueError("frames and crop_boxes must have the same length")
 
     result = propose_shot_ranges(
@@ -382,5 +393,55 @@ def test_propose_does_not_swallow_attempt_windows_errors(
             click_xy=(8.0, 8.0),
             click_frame=4,
             lock_scene=_lock_ok,
-            pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(frame_count=len(frames)),
+            pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
+                frame_count=len(_scene_frames(frames))
+            ),
         )
+
+
+def test_propose_shot_ranges_streams_without_loading_all_source_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hoop_vision.library.propose as propose_mod
+
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+    _fail_if_read_video_frames(monkeypatch, propose_mod)
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=4,
+        lock_scene=_lock_ok,
+        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
+            frame_count=len(_scene_frames(frames))
+        ),
+    )
+
+    assert result["frame_count"] == 20
+    assert result["fps"] == 30.0
+    assert "ranges" in result
+
+
+def test_fixture_propose_streams_without_loading_all_source_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hoop_vision.library.propose as propose_mod
+
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    source = _live_propose_video(tmp_path, frame_count=8)
+    _fail_if_read_video_frames(monkeypatch, propose_mod)
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=2,
+    )
+
+    assert result["frame_count"] == 8
+    assert result["fps"] == 30.0
+    assert result["ranges"] == [{"start_frame": 0, "end_frame": 7}]

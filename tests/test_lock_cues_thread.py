@@ -250,8 +250,12 @@ def test_extract_clip_pose_forwards_cues(
     seen: dict[str, object] = {}
 
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.read_video_frames",
-        lambda _path: ([frame], 24.0),
+        "hoop_vision.pose.clip.probe_video",
+        lambda _path: (1, 24.0),
+    )
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.iter_video_frames",
+        lambda _path: (iter([frame]), 24.0),
     )
 
     def fake_lock(*_args, **kwargs):  # type: ignore[no-untyped-def]
@@ -280,10 +284,10 @@ def test_extract_clip_pose_forwards_cues(
     )
     monkeypatch.setattr(
         "hoop_vision.pose.clip.extract_pose_in_roi",
-        lambda frames, _boxes, _est: (
-            np.zeros((len(frames), 17, 3), dtype=np.float32),
-            np.zeros((len(frames), 17, 2), dtype=np.float32),
-            np.full((len(frames), 17), 0.9, dtype=np.float32),
+        lambda _frames, boxes, _est: (
+            np.zeros((len(boxes), 17, 3), dtype=np.float32),
+            np.zeros((len(boxes), 17, 2), dtype=np.float32),
+            np.full((len(boxes), 17), 0.9, dtype=np.float32),
         ),
     )
 

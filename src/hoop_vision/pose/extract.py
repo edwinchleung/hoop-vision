@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from hoop_vision.data.schema import ShotRecord
 from hoop_vision.ingest.crop import load_crop_sidecar
 from hoop_vision.ingest.detect import resolve_model_root
 from hoop_vision.ingest.phone import PersonBox
-from hoop_vision.pose.overlay import draw_pose_overlay, write_overlay_video
+from hoop_vision.pose.overlay import draw_pose_overlay
 from hoop_vision.pose.smooth import smooth_joints
 from hoop_vision.qa.thresholds import DEFAULT_THRESHOLDS
 from hoop_vision.versioning import file_sha256
@@ -138,20 +138,21 @@ def estimate_crop_pose(
 
 
 def extract_pose_in_roi(
-    frames: Sequence[np.ndarray],
+    frames: Sequence[np.ndarray] | Iterable[np.ndarray],
     crop_boxes: Sequence[PersonBox],
     estimator: PoseEstimator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Run pose only inside each crop and map 2D joints back to the full frame."""
-    if len(frames) != len(crop_boxes):
-        raise ValueError("frames and crop_boxes must have the same length")
-    if not frames:
-        raise ValueError("frames must include at least one frame")
+    if isinstance(frames, Sequence) and not isinstance(frames, (str, bytes)):
+        if len(frames) != len(crop_boxes):
+            raise ValueError("frames and crop_boxes must have the same length")
+        if not frames:
+            raise ValueError("frames must include at least one frame")
 
     keypoints_3d: list[np.ndarray] = []
     keypoints_2d: list[np.ndarray] = []
     scores: list[np.ndarray] = []
-    for frame, crop_box in zip(frames, crop_boxes, strict=True):
+    for frame, crop_box in zip(frames, crop_boxes, strict=False):
         roi, sliced = crop_frame(frame, crop_box)
         joints_3d, joints_2d, joint_scores = estimator(roi)
         coco_3d, coco_scores = select_coco17(joints_3d[None, ...], joint_scores[None, ...])
@@ -160,6 +161,10 @@ def extract_pose_in_roi(
         keypoints_3d.append(coco_3d[0])
         keypoints_2d.append(frame_2d[0])
         scores.append(coco_scores[0])
+    if not keypoints_3d:
+        raise ValueError("frames must include at least one frame")
+    if len(keypoints_3d) != len(crop_boxes):
+        raise ValueError("frames and crop_boxes must have the same length")
     return (
         np.stack(keypoints_3d, axis=0),
         np.stack(keypoints_2d, axis=0),
@@ -263,6 +268,24 @@ def read_video_frames(video_path: Path) -> tuple[list[np.ndarray], float]:
     return list(frames), fps
 
 
+def iter_video_frame_range(
+    video_path: Path,
+    start_frame: int,
+    end_frame: int,
+) -> Iterator[np.ndarray]:
+    """Yield an inclusive frame range from a video without storing the clip."""
+    frames, _fps = iter_video_frames(video_path)
+    try:
+        for index, frame in enumerate(frames):
+            if index < start_frame:
+                continue
+            if index > end_frame:
+                break
+            yield frame
+    finally:
+        frames.close()
+
+
 def run_pose_extraction(
     video_path: Path,
     shot_id: str,
@@ -276,8 +299,8 @@ def run_pose_extraction(
 ) -> ShotRecord:
     """Extract ROI pose from a video, write overlay, and catalog the shot."""
     sidecar = load_crop_sidecar(shot_id, crop_run_id, processed_root=processed_root)
-    frames, fps = read_video_frames(video_path)
-    if len(frames) != len(sidecar.crop_boxes):
+    frame_count, fps = probe_video(video_path)
+    if frame_count != len(sidecar.crop_boxes):
         raise ValueError("video frame count must match crop.json")
     model = load_rtmw3d(model_root)
     weights = pose_weights_path(model_root)
@@ -285,12 +308,14 @@ def run_pose_extraction(
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return estimate_crop_pose(model, crop_bgr)
 
-    keypoints_3d, keypoints_2d, scores = extract_pose_in_roi(
-        frames,
-        sidecar.crop_boxes,
-        estimator,
-    )
-    timestamps = np.arange(len(frames), dtype=np.float64) / fps
+    pose_frames, _pose_fps = iter_video_frames(video_path)
+    with closing(pose_frames):
+        keypoints_3d, keypoints_2d, scores = extract_pose_in_roi(
+            pose_frames,
+            sidecar.crop_boxes,
+            estimator,
+        )
+    timestamps = np.arange(frame_count, dtype=np.float64) / fps
     record = save_pose_record(
         shot_id,
         keypoints_3d,
@@ -310,16 +335,47 @@ def run_pose_extraction(
     overlay_joints = record.keypoints_2d_smooth
     if overlay_joints is None:
         overlay_joints = record.keypoints_2d
-    overlay_frames = [
-        draw_pose_overlay(frame, overlay_joints[index], scores[index])
-        for index, frame in enumerate(frames)
-    ]
-    write_overlay_video(
-        np.stack(overlay_frames, axis=0),
+    _write_pose_overlay(
+        video_path,
         record.record_dir / OVERLAY_NAME,
+        overlay_joints,
+        scores,
         fps,
     )
     return record
+
+
+def _write_pose_overlay(
+    video_path: Path,
+    overlay_path: Path,
+    overlay_joints: np.ndarray,
+    scores: np.ndarray,
+    fps: float,
+) -> None:
+    """Draw and write overlay frames from a streamed decode."""
+    import cv2
+
+    writer: cv2.VideoWriter | None = None
+    frames, _fps = iter_video_frames(video_path)
+    try:
+        with closing(frames):
+            for index, frame in enumerate(frames):
+                overlay = draw_pose_overlay(frame, overlay_joints[index], scores[index])
+                if writer is None:
+                    height, width = overlay.shape[:2]
+                    overlay_path.parent.mkdir(parents=True, exist_ok=True)
+                    writer = cv2.VideoWriter(
+                        str(overlay_path),
+                        cv2.VideoWriter_fourcc(*"mp4v"),
+                        float(fps),
+                        (width, height),
+                    )
+                    if not writer.isOpened():
+                        raise RuntimeError(f"could not open overlay video: {overlay_path}")
+                writer.write(np.asarray(overlay, dtype=np.uint8))
+    finally:
+        if writer is not None:
+            writer.release()
 
 
 def _crop_touches_frame_edge(box: PersonBox, frame_width: int, frame_height: int) -> bool:

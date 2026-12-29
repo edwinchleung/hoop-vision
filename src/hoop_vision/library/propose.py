@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -12,17 +13,19 @@ from hoop_vision.ingest.clip_lock import lock_clip
 from hoop_vision.ingest.detect import BasketballDetector, load_basketball_detector
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.library.split import (
+    MAX_SOURCE_SECONDS,
     attempt_windows,
     remap_click_frame,
-    require_source_duration,
     scene_cut_frames,
     scene_ranges,
 )
 from hoop_vision.pose.extract import (
     estimate_crop_pose,
     extract_pose_in_roi,
+    iter_video_frame_range,
+    iter_video_frames,
     load_rtmw3d,
-    read_video_frames,
+    probe_video,
 )
 
 LockScene = Callable[..., object]
@@ -42,24 +45,31 @@ def propose_shot_ranges(
     pose_scene: PoseScene | None = None,
 ) -> dict[str, object]:
     """Return source fps, frame count, and proposed inclusive attempt ranges."""
-    frames, fps = read_video_frames(video_path)
-    require_source_duration(len(frames), fps)
+    frame_count, fps = probe_video(video_path, max_seconds=MAX_SOURCE_SECONDS)
     if fixture_mode():
         ranges: list[dict[str, int]] = []
-        if len(frames) >= 3:
-            ranges = [{"start_frame": 0, "end_frame": len(frames) - 1}]
-        return {"frame_count": len(frames), "fps": float(fps), "ranges": ranges}
+        if frame_count >= 3:
+            ranges = [{"start_frame": 0, "end_frame": frame_count - 1}]
+        return {"frame_count": frame_count, "fps": float(fps), "ranges": ranges}
 
     detector = None if lock_scene is not None else load_basketball_detector()
     pose_model = None if pose_scene is not None else load_rtmw3d()
-    cuts = scene_cut_frames(frames)
+    cut_frames, _cut_fps = iter_video_frames(video_path)
+    with closing(cut_frames):
+        cuts = scene_cut_frames(cut_frames)
+    size_frames, _size_fps = iter_video_frames(video_path)
+    with closing(size_frames):
+        first = next(size_frames)
+        height, width = first.shape[:2]
     proposed: list[dict[str, int]] = []
-    height, width = frames[0].shape[:2]
-    for start, end in scene_ranges(len(frames), cuts):
+    for start, end in scene_ranges(frame_count, cuts):
         if click_frame < start or click_frame > end:
             continue
-        scene_frames = frames[start : end + 1]
         local_click = remap_click_frame(click_frame, start, end)
+
+        def scene_frames(start: int = start, end: int = end) -> Iterator[np.ndarray]:
+            return iter_video_frame_range(video_path, start, end)
+
         try:
             crop_boxes = _lock_scene_crops(
                 scene_frames,
@@ -91,11 +101,11 @@ def propose_shot_ranges(
         for window_start, window_end in windows:
             proposed.append({"start_frame": window_start, "end_frame": window_end})
     proposed.sort(key=lambda item: item["start_frame"])
-    return {"frame_count": len(frames), "fps": float(fps), "ranges": proposed}
+    return {"frame_count": frame_count, "fps": float(fps), "ranges": proposed}
 
 
 def _lock_scene_crops(
-    frames: list[np.ndarray],
+    frames: Callable[[], Iterator[np.ndarray]],
     source_type: str,
     frame_width: int,
     frame_height: int,
@@ -123,7 +133,7 @@ def _lock_scene_crops(
 
 
 def _pose_scene_joints(
-    frames: list[np.ndarray],
+    frames: Callable[[], Iterator[np.ndarray]],
     crop_boxes: list[PersonBox],
     *,
     pose_model: object | None,
@@ -137,5 +147,11 @@ def _pose_scene_joints(
     def estimator(crop_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return estimate_crop_pose(pose_model, crop_bgr)
 
-    _keypoints_3d, keypoints_2d, _scores = extract_pose_in_roi(frames, crop_boxes, estimator)
+    pose_frames = frames()
+    with closing(pose_frames):
+        _keypoints_3d, keypoints_2d, _scores = extract_pose_in_roi(
+            pose_frames,
+            crop_boxes,
+            estimator,
+        )
     return keypoints_2d

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from hoop_vision.ingest.detect import (
     detect_people_frame,
     load_basketball_detector,
 )
+from hoop_vision.ingest.frames import FrameSource, close_frame_iterator, open_frame_source
 from hoop_vision.ingest.identity import JerseyVote
 from hoop_vision.ingest.jersey import (
     read_jersey_number,
@@ -24,8 +26,17 @@ from hoop_vision.ingest.jersey import (
     try_load_jersey_reader,
 )
 from hoop_vision.ingest.phone import PersonBox, PhoneTrack, lock_phone_shooter, save_track_sidecar
-from hoop_vision.ingest.team_color import label_team_colors_clip
-from hoop_vision.ingest.track import player_reid_weights_path, track_players
+from hoop_vision.ingest.team_color import (
+    TeamColorLabel,
+    _align_team_labels,
+    extract_torso_lab_mean,
+    label_team_colors_frame,
+)
+from hoop_vision.ingest.track import (
+    player_reid_weights_path,
+    resolve_tracker_config,
+    track_players_on_frame,
+)
 from hoop_vision.ingest.tracked import TrackedPerson
 from hoop_vision.versioning import file_sha256
 
@@ -54,7 +65,7 @@ class ClipLockResult:
 
 
 def lock_and_crop_frames(
-    frames: list[np.ndarray],
+    frames: FrameSource | Iterable[np.ndarray],
     source_type: str,
     frame_width: int,
     frame_height: int,
@@ -81,7 +92,7 @@ def lock_and_crop_frames(
 
 
 def lock_clip(
-    frames: list[np.ndarray],
+    frames: FrameSource | Iterable[np.ndarray],
     source_type: str,
     frame_width: int,
     frame_height: int,
@@ -94,9 +105,11 @@ def lock_clip(
 ) -> ClipLockResult:
     """Detect, lock, crop, and return optional shooter lock metadata."""
     loaded = detector if detector is not None else load_basketball_detector()
-    detections, balls, tracked = _collect_tracks(frames, loaded, source_type)
-    team_labels = label_team_colors_clip(frames, tracked)
-    jersey_reads = _collect_jersey_reads(frames, tracked)
+    detections, balls, tracked, team_labels, jersey_reads = _collect_lock_metadata(
+        frames,
+        loaded,
+        source_type,
+    )
     if source_type == "broadcast":
         track = lock_broadcast_shooter(
             detections,
@@ -199,32 +212,63 @@ def _identity_model_hashes() -> dict[str, str]:
     return hashes
 
 
-def _collect_tracks(
-    frames: list[np.ndarray],
+def _collect_lock_metadata(
+    frames: FrameSource | Iterable[np.ndarray],
     detector: BasketballDetector,
     source_type: str,
-) -> tuple[list[list[PersonBox]], list[BallBox | None], list[list[TrackedPerson]]]:
-    balls: list[BallBox | None] = []
-    if _player_model_can_track(detector):
-        tracked = track_players(frames, detector)
-        tracked = [
-            _union_untracked_detections(frame_tracks, detect_people_frame(detector, frame))
-            for frame_tracks, frame in zip(tracked, frames, strict=True)
-        ]
-        detections = [[person.box for person in frame] for frame in tracked]
-        if source_type == "broadcast":
-            balls = [detect_ball_frame(detector, frame) for frame in frames]
-        return detections, balls, tracked
-
+) -> tuple[
+    list[list[PersonBox]],
+    list[BallBox | None],
+    list[list[TrackedPerson]],
+    list[list[TeamColorLabel]],
+    list[list[JerseyVote | None]] | None,
+]:
+    """Decode once and keep tracks, balls, team labels, and jersey votes."""
+    can_track = _player_model_can_track(detector)
+    tracker = resolve_tracker_config() if can_track else ""
+    reader = try_load_jersey_reader()
     detections: list[list[PersonBox]] = []
-    for frame in frames:
-        if source_type == "broadcast":
-            people, ball = detect_frame(detector, frame)
-            balls.append(ball)
-        else:
-            people = detect_people_frame(detector, frame)
-        detections.append(people)
-    return detections, balls, track_people(detections)
+    balls: list[BallBox | None] = []
+    tracked: list[list[TrackedPerson]] = []
+    raw_labels: list[list[TeamColorLabel]] = []
+    features: list[list[np.ndarray | None]] = []
+    jersey_reads: list[list[JerseyVote | None]] | None = [] if reader is not None else None
+    frame_iter = open_frame_source(frames)
+    try:
+        for index, frame in enumerate(frame_iter):
+            if can_track:
+                frame_tracks = track_players_on_frame(
+                    detector.player_model,
+                    frame,
+                    persist=index > 0,
+                    tracker=tracker,
+                )
+                frame_tracks = _union_untracked_detections(
+                    frame_tracks,
+                    detect_people_frame(detector, frame),
+                )
+                if source_type == "broadcast":
+                    balls.append(detect_ball_frame(detector, frame))
+            else:
+                if source_type == "broadcast":
+                    people, ball = detect_frame(detector, frame)
+                    balls.append(ball)
+                else:
+                    people = detect_people_frame(detector, frame)
+                detections.append(people)
+                frame_tracks = track_people(detections)[-1]
+            tracked.append(frame_tracks)
+            if can_track:
+                detections.append([person.box for person in frame_tracks])
+            boxes = [person.box for person in frame_tracks]
+            raw_labels.append(label_team_colors_frame(frame, boxes))
+            features.append([extract_torso_lab_mean(frame, box) for box in boxes])
+            if reader is not None and jersey_reads is not None:
+                jersey_reads.append(_jersey_votes_for_frame(reader, frame, frame_tracks))
+    finally:
+        close_frame_iterator(frame_iter)
+    team_labels = _align_team_labels(raw_labels, features)
+    return detections, balls, tracked, team_labels, jersey_reads
 
 
 def _union_untracked_detections(
@@ -245,20 +289,32 @@ def _union_untracked_detections(
 
 
 def _collect_jersey_reads(
-    frames: list[np.ndarray],
+    frames: FrameSource | Iterable[np.ndarray],
     tracked_frames: list[list[TrackedPerson]],
 ) -> list[list[JerseyVote | None]] | None:
     reader = try_load_jersey_reader()
     if reader is None:
         return None
     reads: list[list[JerseyVote | None]] = []
-    for frame, tracked in zip(frames, tracked_frames, strict=True):
-        frame_reads: list[JerseyVote | None] = []
-        for person in tracked:
-            number, confidence = read_jersey_number(reader, frame, person.box)
-            frame_reads.append(JerseyVote(number=number, confidence=confidence))
-        reads.append(frame_reads)
+    frame_iter = open_frame_source(frames)
+    try:
+        for frame, tracked in zip(frame_iter, tracked_frames, strict=True):
+            reads.append(_jersey_votes_for_frame(reader, frame, tracked))
+    finally:
+        close_frame_iterator(frame_iter)
     return reads
+
+
+def _jersey_votes_for_frame(
+    reader: object,
+    frame: np.ndarray,
+    tracked: list[TrackedPerson],
+) -> list[JerseyVote | None]:
+    frame_reads: list[JerseyVote | None] = []
+    for person in tracked:
+        number, confidence = read_jersey_number(reader, frame, person.box)
+        frame_reads.append(JerseyVote(number=number, confidence=confidence))
+    return frame_reads
 
 
 def _player_model_can_track(detector: BasketballDetector) -> bool:

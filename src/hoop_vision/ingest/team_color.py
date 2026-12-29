@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -10,6 +10,7 @@ import numpy as np
 from scipy.cluster.vq import kmeans2
 
 from hoop_vision.ingest.crop import _clip_to_frame
+from hoop_vision.ingest.frames import FrameSource, close_frame_iterator, open_frame_source
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.ingest.tracked import TrackedPerson
 
@@ -57,19 +58,38 @@ def extract_torso_lab_mean(frame_bgr: np.ndarray, box: PersonBox) -> np.ndarray 
 
 
 def label_team_colors_clip(
-    frames: Sequence[np.ndarray],
+    frames: FrameSource | Iterable[np.ndarray],
     tracked_frames: Sequence[Sequence[TrackedPerson]],
 ) -> list[list[TeamColorLabel]]:
     """Label teams on every frame with cluster ids aligned to the first two-team frame."""
-    if len(frames) != len(tracked_frames):
-        raise ValueError("frames and tracked_frames must have the same length")
+    raw_labels, features = _collect_team_color_features(frames, tracked_frames)
+    return _align_team_labels(raw_labels, features)
+
+
+def _collect_team_color_features(
+    frames: FrameSource | Iterable[np.ndarray],
+    tracked_frames: Sequence[Sequence[TrackedPerson]],
+) -> tuple[list[list[TeamColorLabel]], list[list[np.ndarray | None]]]:
+    """Return per-frame raw team labels and torso LAB features."""
+    if isinstance(frames, Sequence) and not isinstance(frames, (str, bytes)):
+        if len(frames) != len(tracked_frames):
+            raise ValueError("frames and tracked_frames must have the same length")
     raw_labels: list[list[TeamColorLabel]] = []
     features: list[list[np.ndarray | None]] = []
-    for frame, tracked in zip(frames, tracked_frames, strict=True):
-        boxes = [person.box for person in tracked]
-        raw_labels.append(label_team_colors_frame(frame, boxes))
-        features.append([extract_torso_lab_mean(frame, box) for box in boxes])
-    return _align_team_labels(raw_labels, features)
+    frame_iter = open_frame_source(frames)
+    tracked_iter = iter(tracked_frames)
+    try:
+        for frame, tracked in zip(frame_iter, tracked_iter, strict=False):
+            boxes = [person.box for person in tracked]
+            raw_labels.append(label_team_colors_frame(frame, boxes))
+            features.append([extract_torso_lab_mean(frame, box) for box in boxes])
+        if next(frame_iter, None) is not None or next(tracked_iter, None) is not None:
+            raise ValueError("frames and tracked_frames must have the same length")
+    finally:
+        close_frame_iterator(frame_iter)
+    if len(raw_labels) != len(tracked_frames):
+        raise ValueError("frames and tracked_frames must have the same length")
+    return raw_labels, features
 
 
 def label_team_colors_frame(

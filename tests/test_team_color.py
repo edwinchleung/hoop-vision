@@ -121,6 +121,26 @@ def test_clip_labels_stay_with_color_when_detection_order_swaps() -> None:
     assert labels[0][0].team_id != labels[0][1].team_id
 
 
+def test_clip_labels_accept_a_frame_iterator() -> None:
+    """Clip team labels can be computed from a frame iterator."""
+    red = (0, 0, 220)
+    blue = (220, 80, 0)
+    left = _box(10.0, 10.0, 60.0, 120.0)
+    right = _box(80.0, 10.0, 130.0, 120.0)
+    frame0 = _frame_with_torso_colors(160, 150, [(left, red), (right, blue)])
+    frame1 = _frame_with_torso_colors(160, 150, [(left, blue), (right, red)])
+    tracked = [
+        [TrackedPerson(1, left), TrackedPerson(2, right)],
+        [TrackedPerson(2, left), TrackedPerson(1, right)],
+    ]
+
+    labels = label_team_colors_clip(iter([frame0, frame1]), tracked)
+
+    assert labels[0][0].team_id == labels[1][1].team_id
+    assert labels[0][1].team_id == labels[1][0].team_id
+    assert labels[0][0].team_id != labels[0][1].team_id
+
+
 def test_extract_torso_lab_mean_inside_box() -> None:
     frame = np.zeros((100, 100, 3), dtype=np.uint8)
     frame[25:50, 25:75] = (255, 128, 64)

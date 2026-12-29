@@ -59,8 +59,12 @@ def test_extract_clip_pose_applies_quality_flags(
     video_path.write_bytes(b"clip")
     frame = np.zeros((120, 80, 3), dtype=np.uint8)
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.read_video_frames",
-        lambda _path: ([frame] * FRAME_COUNT, 30.0),
+        "hoop_vision.pose.clip.probe_video",
+        lambda _path: (FRAME_COUNT, 30.0),
+    )
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.iter_video_frames",
+        lambda _path: (iter([frame] * FRAME_COUNT), 30.0),
     )
     crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
     from hoop_vision.ingest.clip_lock import ClipLockResult
@@ -98,3 +102,57 @@ def test_extract_clip_pose_applies_quality_flags(
     assert pose["timestamps"].shape == (FRAME_COUNT,)
     assert "cropped_body" not in flags
     assert "occluded" not in flags
+
+
+def test_extract_clip_pose_streams_without_read_video_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Creator clip pose streams decode instead of loading every BGR frame."""
+    import cv2
+
+    from hoop_vision.ingest.clip_lock import ClipLockResult
+    from hoop_vision.pose.clip import extract_clip_pose
+
+    video_path = tmp_path / "clip.mp4"
+    frame = np.zeros((120, 80, 3), dtype=np.uint8)
+    writer = cv2.VideoWriter(
+        str(video_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        30.0,
+        (80, 120),
+    )
+    for _ in range(FRAME_COUNT):
+        writer.write(frame)
+    writer.release()
+
+    def fail_read(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("production path must not call read_video_frames")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.read_video_frames", fail_read)
+    import hoop_vision.pose.clip as clip_mod
+
+    if hasattr(clip_mod, "read_video_frames"):
+        monkeypatch.setattr(clip_mod, "read_video_frames", fail_read)
+    crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.lock_clip",
+        lambda *_args, **_kwargs: ClipLockResult(
+            crop_boxes=[crop] * FRAME_COUNT,
+            snapshot=None,
+        ),
+    )
+    monkeypatch.setattr("hoop_vision.pose.clip.load_rtmw3d", lambda: object())
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.estimate_crop_pose",
+        lambda _model, _crop: (
+            np.zeros((17, 3), dtype=np.float32),
+            np.zeros((17, 2), dtype=np.float32),
+            np.full(17, 0.95, dtype=np.float32),
+        ),
+    )
+
+    pose, fps, _flags, _snapshot = extract_clip_pose(video_path, "phone")
+
+    assert fps == 30.0
+    assert pose["keypoints_3d"].shape == (FRAME_COUNT, JOINT_COUNT, 3)
+    assert pose["timestamps"].shape == (FRAME_COUNT,)

@@ -287,8 +287,12 @@ def test_process_library_clip_resolves_hoop_data_root(
     )
     frame = np.zeros((120, 80, 3), dtype=np.uint8)
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.read_video_frames",
-        lambda _path: ([frame] * FRAME_COUNT, 30.0),
+        "hoop_vision.pose.clip.probe_video",
+        lambda _path: (FRAME_COUNT, 30.0),
+    )
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.iter_video_frames",
+        lambda _path: (iter([frame] * FRAME_COUNT), 30.0),
     )
     crop = PersonBox(x1=1.0, y1=1.0, x2=79.0, y2=119.0)
     from hoop_vision.ingest.clip_lock import ClipLockResult

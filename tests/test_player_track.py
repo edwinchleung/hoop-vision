@@ -172,3 +172,17 @@ def test_non_player_classes_are_filtered() -> None:
 
     assert len(tracked[0]) == 1
     assert tracked[0][0].track_id == 1
+
+
+def test_track_players_accepts_a_frame_iterator() -> None:
+    """Tracking walks a one-shot frame iterator without requiring a stored list."""
+    frame_a = _StubResult(_StubBoxes([[10, 20, 30, 40]], [0.9], cls=[0], ids=[3]))
+    frame_b = _StubResult(_StubBoxes([[11, 21, 31, 41]], [0.8], cls=[0], ids=[3]))
+    model = _TrackRecordingModel([frame_a, frame_b])
+    frames = [np.zeros((48, 64, 3), dtype=np.uint8) for _ in range(2)]
+
+    tracked = track_players(iter(frames), _detector(model), model_root=Path("/unused"))
+
+    assert len(tracked) == 2
+    assert tracked[0][0].track_id == 3
+    assert tracked[1][0].box.x1 == 11

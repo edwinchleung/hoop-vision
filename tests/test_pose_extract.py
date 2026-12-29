@@ -433,3 +433,58 @@ def test_extract_pose_cli_skips_when_weights_missing(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert result.stdout.strip() == "SKIP"
+
+
+def test_run_pose_extraction_streams_without_read_video_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pose extraction streams crop.json frames instead of loading the clip."""
+    from hoop_vision.ingest.crop import save_crop_sidecar
+    from hoop_vision.pose.extract import run_pose_extraction
+
+    video_path = tmp_path / "clip.mp4"
+    frames = _solid_frames(4, size=32)
+    _write_mp4(video_path, frames, fps=30.0)
+    crop = PersonBox(x1=1.0, y1=1.0, x2=31.0, y2=31.0)
+    processed_root = tmp_path / "processed"
+    save_crop_sidecar(
+        "shot-stream",
+        "run-crop",
+        [crop] * 4,
+        [crop] * 4,
+        frame_width=32,
+        frame_height=32,
+        processed_root=processed_root,
+    )
+    weights = tmp_path / "rtmw3d-x.onnx"
+    weights.write_bytes(b"pose-weights")
+
+    def fail_read(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("production path must not call read_video_frames")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.read_video_frames", fail_read)
+    monkeypatch.setattr("hoop_vision.pose.extract.load_rtmw3d", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(
+        "hoop_vision.pose.extract.pose_weights_path", lambda *_args, **_kwargs: weights
+    )
+    monkeypatch.setattr(
+        "hoop_vision.pose.extract.estimate_crop_pose",
+        lambda _model, _crop: (
+            np.zeros((JOINT_COUNT, 3), dtype=np.float32),
+            np.zeros((JOINT_COUNT, 2), dtype=np.float32),
+            np.full(JOINT_COUNT, 0.95, dtype=np.float32),
+        ),
+    )
+
+    record = run_pose_extraction(
+        video_path,
+        "shot-stream",
+        "run-crop",
+        source_type="phone",
+        processed_root=processed_root,
+        catalog_path=tmp_path / "catalog" / "shots.sqlite",
+    )
+
+    assert record.meta.shot_id == "shot-stream"
+    assert record.keypoints_2d.shape[0] == 4
+    assert (record.record_dir / "overlay.mp4").is_file()

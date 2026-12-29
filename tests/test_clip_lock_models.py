@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -116,6 +117,50 @@ def test_multi_player_phone_clip_without_cue_raises() -> None:
         lock_clip([frame], "phone", 300, 200, detector=detector)
 
 
+def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
+    height, width = frames[0].shape[:2]
+    writer = cv2.VideoWriter(
+        str(path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+    for frame in frames:
+        writer.write(frame)
+    writer.release()
+
+
+def test_lock_clip_accepts_a_video_path(tmp_path: Path) -> None:
+    """Locking from a clip path returns one crop box per decoded frame."""
+    from hoop_vision.ingest.clip_lock import lock_clip
+
+    video_path = tmp_path / "clip.mp4"
+    frame = np.zeros((100, 120, 3), dtype=np.uint8)
+    _write_mp4(video_path, [frame, frame])
+
+    result = lock_clip(video_path, "phone", 120, 100, detector=_phone_stub_detector())
+
+    assert len(result.crop_boxes) == 2
+    assert result.crop_boxes[0].x2 - result.crop_boxes[0].x1 > 0.0
+
+
+def test_lock_clip_reads_a_frame_factory_once() -> None:
+    """A re-iterable factory is opened once for the fused lock pass."""
+    from hoop_vision.ingest.clip_lock import lock_clip
+
+    frame = np.zeros((100, 120, 3), dtype=np.uint8)
+    opens = {"count": 0}
+
+    def factory():
+        opens["count"] += 1
+        return iter([frame, frame])
+
+    result = lock_clip(factory, "phone", 120, 100, detector=_phone_stub_detector())
+
+    assert opens["count"] == 1
+    assert len(result.crop_boxes) == 2
+
+
 def test_phone_lock_and_crop_skips_ball_model() -> None:
     """Phone clips detect people only and never invoke the ball model."""
     from hoop_vision.ingest.clip_lock import lock_and_crop_frames
@@ -195,8 +240,9 @@ def test_build_library_default_path_loads_models_once(
 
     library_root = tmp_path / "library"
     library_root.mkdir()
-    (library_root / "a.mp4").write_bytes(b"a")
-    (library_root / "b.mp4").write_bytes(b"b")
+    frame = np.zeros((120, 80, 3), dtype=np.uint8)
+    _write_mp4(library_root / "a.mp4", [frame] * FRAME_COUNT)
+    _write_mp4(library_root / "b.mp4", [frame] * FRAME_COUNT)
     manifest = library_root / "manifest.json"
     manifest.write_text(
         json.dumps(
@@ -241,8 +287,12 @@ def test_build_library_default_path_loads_models_once(
     monkeypatch.setattr("hoop_vision.match.build.load_rtmw3d", counting_load_pose)
     frame = np.zeros((120, 80, 3), dtype=np.uint8)
     monkeypatch.setattr(
-        "hoop_vision.pose.clip.read_video_frames",
-        lambda _path: ([frame] * FRAME_COUNT, 30.0),
+        "hoop_vision.pose.clip.probe_video",
+        lambda _path: (FRAME_COUNT, 30.0),
+    )
+    monkeypatch.setattr(
+        "hoop_vision.pose.clip.iter_video_frames",
+        lambda _path: (iter([frame] * FRAME_COUNT), 30.0),
     )
     monkeypatch.setattr(
         "hoop_vision.pose.clip.estimate_crop_pose",
