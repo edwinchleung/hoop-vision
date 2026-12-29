@@ -1,6 +1,6 @@
 # Library inbox ingest
 
-Ingest owned, licensed, or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Full-game segmentation and automatic player ID are later stages. Do not download NBA, YouTube, or other third-party highlight footage.
+The Library page clip editor takes a local highlight (up to 5 minutes), proposes shot ranges, and writes trimmed inbox clips. The CLI still ingests owned or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Do not download NBA, YouTube, or other third-party highlight footage.
 
 ## Layout
 
@@ -52,27 +52,30 @@ The CLI prints the report path, then the library index path if `library.json` wa
 
 ## Web
 
-The Library page (`/library`) has an **Add clips** form that writes the same inbox layout and runs the same ingest as the CLI. Each submit covers one player and can batch one or more `.mp4` files. Submit a separate batch for each player.
+The Library page (`/library`) is a highlight clip editor. Each submit covers one player and one active source highlight. Submit a separate batch for each player. License is not required.
 
-Shared fields for the batch follow the sidecar rules above:
+Shared fields follow the sidecar rules above, except the web form does not take `player_id`:
 
 - **Player name** is required. The server derives **Player ID** from the name: reuse a library player whose name matches after case-insensitive, whitespace-collapsed compare, otherwise slug the name (`Stephen Curry` → `stephen-curry`). If that slug is taken by a different name, append `-2`, `-3`, ….
 - **Source URL** or **Provenance**: fill at least one.
 - **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
 
-The CLI still reads `player_id` from each sidecar and inbox folder.
+The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 5 minutes are rejected.
 
-Each clip has optional lock cues: a click on a preview frame, a jersey number, and a team color. If a clip's preview fails, the clip can still be ingested without a click. Multi-player clips still need a click or jersey to lock.
+Web flow:
 
-Submitting sends `POST /library/ingest` to FastAPI through the Next `/api/library/ingest` proxy. The request carries the repeated `files`, the shared fields, and a `clips` JSON array of per-clip cues in the same order. Invalid input returns `400`. Ingest shares one work slot with Creator uploads, so a submit while either is running returns `409`.
+1. Upload a highlight and click the shooter on the video.
+2. **Find shots** posts `POST /library/propose-clips` through the Next `/api/library/propose-clips` proxy. The page polls `GET /library/propose-clips/{job_id}`.
+3. Adjust proposed ranges, or add a clip by hand. Click the shooter on a frame inside every kept range. Jersey number and team color stay optional per clip.
+4. **Ingest clips** posts `POST /library/ingest` with one source file and a `ranges` JSON array. The job cuts each kept range, remaps `click_frame` into the trimmed clip, writes one inbox pair per range, and runs inbox ingest.
 
-The job writes each clip and its sidecar under `{inbox}/{player_id}/` and then runs the inbox ingest. When a stem is already taken, the job adds a numeric suffix. A retry of the same video for the same player and filename stem replaces that video's `failed` or `rejected` inbox pair in place.
+Invalid input returns `400`. Propose and ingest share one work slot with Creator uploads, so a submit while either is running returns `409`.
 
-Each web submit runs ingest over the whole inbox, so other pending or failed inbox clips can be processed too, and earlier clips can appear as `skipped`. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes. The result's `uploaded_statuses` lists the outcome of each uploaded clip in upload order.
+When a stem is already taken, the job adds a numeric suffix. Each web submit runs ingest over the whole inbox, so other pending or failed inbox clips can be processed too, and earlier clips can appear as `skipped`. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes.
 
-A successful ingest rebuilds `library.json` from accepted ledger records only and refreshes the player list. The form clears clips that were `accepted` or `skipped`. Clips that were `failed` or `rejected` stay selected with their cues so you can correct them and submit again. A `rejected` clip resubmitted without changes is `skipped` on the next run.
+A successful ingest rebuilds `library.json` from accepted ledger records only and refreshes the player list. After a clean ingest the editor clears the active source.
 
-In fixture mode (`HOOP_UI_FIXTURE=1`), the job processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
+In fixture mode (`HOOP_UI_FIXTURE=1`), propose returns one synthetic whole-clip range (`start_frame` 0 through the last frame) when the source has at least 3 frames. Fixture ingest processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
 
 ## Resume
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 — 2026-12-29
+
+Package version `0.7.0`. Pipeline version remains `0.5.0`. Library ingest derives `player_id` from the player name and no longer requires a license. The Library page is a highlight clip editor: click the shooter, Find shots, adjust ranges, click-lock each clip, and ingest the kept ranges. `POST /library/propose-clips` proposes attempt windows. CLI inbox ingest still takes already-trimmed clips with sidecar `player_id`. Source highlights are capped at 5 minutes. HoopVision does not download footage.
+
 ## 0.6.0 — 2026-12-29
 
 Package version `0.6.0`. Pipeline version remains `0.5.0`. The Library page adds an **Add clips** form for uploading one player's licensed `.mp4` clips with sidecar metadata and optional per-clip click, jersey, and team-color cues. `POST /library/ingest` writes the clips to the inbox and runs the existing library ingest, and `GET /library/ingest/{job_id}` reports progress and per-clip outcomes. Library ingest and Creator uploads share one work slot. A successful ingest rebuilds `library.json` from accepted ledger records only.

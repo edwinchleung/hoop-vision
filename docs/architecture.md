@@ -20,7 +20,7 @@ lock → crop → RTMW3D → dip/set/release → Base/Upper DTW → FastAPI → 
 
 ## Library ingest
 
-Reference clips can be added from the Library page's **Add clips** form or from the inbox CLI (`scripts/ingest_library.py`). The form posts one player's batch of `.mp4` clips and sidecar metadata to `POST /library/ingest`. `library/` writes those clips into the inbox and runs the inbox ingest, which rebuilds `library.json` from accepted ledger records. The page follows progress with `GET /library/ingest/{job_id}`. Library ingest and Creator uploads share one work slot. See [library-ingest.md](library-ingest.md).
+Reference clips can be added from the Library page clip editor or from the inbox CLI (`scripts/ingest_library.py`). The editor takes a highlight and a shooter click, proposes attempt ranges with `POST /library/propose-clips`, then range-ingests the kept clips with `POST /library/ingest`. `library/` cuts each kept range into the inbox and runs the inbox ingest, which rebuilds `library.json` from accepted ledger records. The page follows propose and ingest jobs. Library ingest and Creator uploads share one work slot. HoopVision does not download footage. See [library-ingest.md](library-ingest.md).
 
 ## Records
 

@@ -280,6 +280,8 @@ test.describe("Creator fixture parity", () => {
       timeout: 15_000,
     });
 
+    await expect(page.getByLabel("Player ID")).toHaveCount(0);
+    await expect(page.getByLabel(/license/i)).toHaveCount(0);
     await page.getByLabel("Player name (required)").fill(playerName);
     await expect(page.getByText(`Player ID: ${playerId}`)).toBeVisible();
     await page.getByLabel("Provenance").fill("club practice");
@@ -304,7 +306,26 @@ test.describe("Creator fixture parity", () => {
     await shooter.click({ position: { x: 120, y: 90 } });
 
     await page.getByRole("button", { name: "Find shots" }).click();
-    await expect(page.getByText("Clip 1:")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Clip 1: frames 0–7")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const timeline = page.getByLabel("Clip timeline");
+    const outHandle = page.getByRole("button", { name: "Drag clip out point" });
+    const trackBox = await timeline.boundingBox();
+    const handleBox = await outHandle.boundingBox();
+    if (trackBox === null || handleBox === null) {
+      throw new Error("clip timeline handles are not visible");
+    }
+    const handleY = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleY);
+    await page.mouse.down();
+    await page.mouse.move(trackBox.x + trackBox.width * 0.55, handleY, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await expect(page.getByText("Clip 1: frames 0–7")).toHaveCount(0);
+    await expect(page.getByText(/Clip 1: frames 0–[0-6]/)).toBeVisible();
 
     await shooter.click({ position: { x: 120, y: 90 } });
 
