@@ -3,9 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   addClipRange,
   clampRange,
+  clearClickOutsideRange,
+  clickInRange,
   defaultAddedRange,
   deleteClipRange,
   frameFromTime,
+  frameInRange,
+  rangesClickOutside,
   rangesMissingClick,
   timeFromFrame,
 } from "@/lib/clip-ranges";
@@ -65,6 +69,69 @@ describe("rangesMissingClick", () => {
     expect(rangesMissingClick([{ click: null }])).toBe(true);
     expect(
       rangesMissingClick([{ click: { x: 10, y: 12, frame: 2 } }]),
+    ).toBe(false);
+  });
+});
+
+describe("frameInRange and clickInRange", () => {
+  it("accepts inclusive in/out frames and rejects clicks outside", () => {
+    const range = { startFrame: 2, endFrame: 5 };
+    expect(frameInRange(2, range)).toBe(true);
+    expect(frameInRange(5, range)).toBe(true);
+    expect(frameInRange(1, range)).toBe(false);
+    expect(frameInRange(6, range)).toBe(false);
+    expect(clickInRange({ x: 10, y: 12, frame: 3 }, range)).toBe(true);
+    expect(clickInRange({ x: 10, y: 12, frame: 1 }, range)).toBe(false);
+  });
+});
+
+describe("clearClickOutsideRange", () => {
+  it("keeps a click that still sits inside the range", () => {
+    const range = {
+      startFrame: 2,
+      endFrame: 5,
+      click: { x: 10, y: 12, frame: 3 },
+    };
+    expect(clearClickOutsideRange(range)).toEqual(range);
+  });
+
+  it("clears a click that falls outside after in/out moves", () => {
+    expect(
+      clearClickOutsideRange({
+        startFrame: 4,
+        endFrame: 7,
+        click: { x: 10, y: 12, frame: 3 },
+      }),
+    ).toEqual({
+      startFrame: 4,
+      endFrame: 7,
+      click: null,
+    });
+  });
+});
+
+describe("rangesClickOutside", () => {
+  it("flags a kept click that is outside its range", () => {
+    expect(
+      rangesClickOutside([
+        {
+          startFrame: 2,
+          endFrame: 5,
+          click: { x: 10, y: 12, frame: 3 },
+        },
+      ]),
+    ).toBe(false);
+    expect(
+      rangesClickOutside([
+        {
+          startFrame: 4,
+          endFrame: 7,
+          click: { x: 10, y: 12, frame: 3 },
+        },
+      ]),
+    ).toBe(true);
+    expect(
+      rangesClickOutside([{ startFrame: 2, endFrame: 5, click: null }]),
     ).toBe(false);
   });
 });

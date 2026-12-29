@@ -95,9 +95,41 @@ export function deleteClipRange<T extends { id: number }>(
   return ranges.filter((range) => range.id !== id);
 }
 
+/** True when `frame` is inside the inclusive `[startFrame, endFrame]` window. */
+export function frameInRange(frame: number, range: FrameRange): boolean {
+  return frame >= range.startFrame && frame <= range.endFrame;
+}
+
+/** True when a kept click sits on a frame inside its range. */
+export function clickInRange(
+  click: ClipRangeClick,
+  range: FrameRange,
+): boolean {
+  return frameInRange(click.frame, range);
+}
+
+/** Drop a shooter click that no longer falls inside the range. */
+export function clearClickOutsideRange<
+  T extends FrameRange & { click: ClipRangeClick | null },
+>(range: T): T {
+  if (range.click === null || clickInRange(range.click, range)) {
+    return range;
+  }
+  return { ...range, click: null };
+}
+
 /** True when any kept range still needs a shooter click. */
 export function rangesMissingClick(
   ranges: readonly { click: ClipRangeClick | null }[],
 ): boolean {
   return ranges.some((range) => range.click === null);
+}
+
+/** True when any kept click is outside its range. */
+export function rangesClickOutside(
+  ranges: readonly (FrameRange & { click: ClipRangeClick | null })[],
+): boolean {
+  return ranges.some(
+    (range) => range.click !== null && !clickInRange(range.click, range),
+  );
 }

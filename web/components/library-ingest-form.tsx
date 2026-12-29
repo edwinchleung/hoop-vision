@@ -15,8 +15,11 @@ import type { NaturalPoint } from "@/lib/click-map";
 import {
   addClipRange,
   clampRange,
+  clearClickOutsideRange,
   defaultAddedRange,
   deleteClipRange,
+  frameInRange,
+  rangesClickOutside,
   rangesMissingClick,
   type EditableClipRange,
 } from "@/lib/clip-ranges";
@@ -184,6 +187,9 @@ async function startIngest(input: {
   const ranges = input.source.ranges.map(rangePayload);
   if (ranges.some((range) => range === null)) {
     throw new Error("Click the shooter on every clip before ingest.");
+  }
+  if (rangesClickOutside(input.source.ranges)) {
+    throw new Error("Click the shooter on a frame inside every clip before ingest.");
   }
   const form = new FormData();
   form.append("files", input.source.file, input.source.file.name);
@@ -556,6 +562,15 @@ export function LibraryIngestForm() {
       updateSource(activeSource.id, { sourceClick: click, frameIndex: frame });
       return;
     }
+    const selected = activeSource.ranges.find(
+      (range) => range.id === activeSource.selectedRangeId,
+    );
+    if (!selected || !frameInRange(frame, selected)) {
+      setFormError("Click the shooter on a frame inside the selected clip.");
+      updateSource(activeSource.id, { frameIndex: frame });
+      return;
+    }
+    setFormError(null);
     updateSource(activeSource.id, {
       frameIndex: frame,
       ranges: activeSource.ranges.map((range) =>
@@ -650,6 +665,10 @@ export function LibraryIngestForm() {
     }
     if (rangesMissingClick(activeSource.ranges)) {
       setFormError("Click the shooter on every clip before ingest.");
+      return;
+    }
+    if (rangesClickOutside(activeSource.ranges)) {
+      setFormError("Click the shooter on a frame inside every clip before ingest.");
       return;
     }
     setFormError(null);
@@ -854,7 +873,9 @@ export function LibraryIngestForm() {
                             return {
                               ...source,
                               ranges: source.ranges.map((range) =>
-                                range.id === id ? { ...range, ...clamped } : range,
+                                range.id === id
+                                  ? clearClickOutsideRange({ ...range, ...clamped })
+                                  : range,
                               ),
                             };
                           }),

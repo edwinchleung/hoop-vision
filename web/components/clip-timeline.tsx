@@ -81,7 +81,7 @@ export function ClipTimeline({
       <p className="text-sm font-medium text-ink">Clip ranges</p>
       <div
         ref={trackRef}
-        className="relative h-12 rounded-lg border border-line bg-canvas"
+        className="relative h-12 touch-none rounded-lg border border-line bg-canvas"
         aria-label="Clip timeline"
       >
         {ranges.map((range) => {
@@ -116,7 +116,7 @@ export function ClipTimeline({
                     onPointerDown={(event) => {
                       startDrag(event, range, "start");
                     }}
-                    className="absolute top-0 bottom-0 left-0 z-10 min-h-10 min-w-10 -translate-x-1/2 cursor-ew-resize rounded-md bg-accent outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="absolute top-0 bottom-0 left-0 z-10 min-h-10 min-w-10 -translate-x-1/2 touch-none cursor-ew-resize rounded-md bg-accent outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   />
                   <button
                     type="button"
@@ -125,7 +125,7 @@ export function ClipTimeline({
                     onPointerDown={(event) => {
                       startDrag(event, range, "end");
                     }}
-                    className="absolute top-0 right-0 bottom-0 z-10 min-h-10 min-w-10 translate-x-1/2 cursor-ew-resize rounded-md bg-accent outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="absolute top-0 right-0 bottom-0 z-10 min-h-10 min-w-10 translate-x-1/2 touch-none cursor-ew-resize rounded-md bg-accent outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   />
                 </>
               ) : null}
