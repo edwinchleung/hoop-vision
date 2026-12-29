@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 import cv2
@@ -10,7 +11,7 @@ import numpy as np
 
 from hoop_vision.app.view import overlay_frames
 from hoop_vision.data.schema import ShotRecord
-from hoop_vision.pose.extract import read_video_frames
+from hoop_vision.pose.extract import iter_video_frames
 
 
 def jpeg_from_video_bytes(
@@ -29,12 +30,19 @@ def jpeg_from_video_bytes(
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        frames, fps = read_video_frames(temp_path)
-        if frame_index >= len(frames):
+        frame_iter, fps = iter_video_frames(temp_path)
+        selected: np.ndarray | None = None
+        frame_count = 0
+        with closing(frame_iter):
+            for index, frame in enumerate(frame_iter):
+                if index == frame_index:
+                    selected = frame.copy()
+                frame_count += 1
+        if selected is None or frame_index >= frame_count:
             raise ValueError(
-                f"frame_index {frame_index} is out of range (clip has {len(frames)} frames)"
+                f"frame_index {frame_index} is out of range (clip has {frame_count} frames)"
             )
-        return _encode_jpeg_bgr(frames[frame_index]), len(frames), float(fps)
+        return _encode_jpeg_bgr(selected), frame_count, float(fps)
     except (FileNotFoundError, ValueError) as exc:
         if "frame_index" in str(exc):
             raise

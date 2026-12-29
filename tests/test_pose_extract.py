@@ -7,14 +7,19 @@ import subprocess
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
+import pytest
 
 from hoop_vision.data import load_shot
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.pose.extract import (
     extract_pose_in_roi,
+    iter_video_frames,
     map_crop_keypoints_to_frame,
     pose_quality_flags,
+    probe_video,
+    read_video_frames,
     save_pose_record,
     select_coco17,
 )
@@ -248,6 +253,157 @@ def test_extract_pose_cli_skips_when_video_missing() -> None:
 
     assert result.returncode == 0
     assert result.stdout.strip() == "SKIP"
+
+
+def _solid_frames(count: int, size: int = 16) -> list[np.ndarray]:
+    """Return distinct solid BGR frames for a tiny test clip."""
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        frame = np.zeros((size, size, 3), dtype=np.uint8)
+        frame[:, :] = (10 + index * 20, 40, 80)
+        frames.append(frame)
+    return frames
+
+
+def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
+    """Write BGR frames to an mp4v clip."""
+    height, width = frames[0].shape[:2]
+    writer = cv2.VideoWriter(
+        str(path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+    for frame in frames:
+        writer.write(frame)
+    writer.release()
+
+
+def test_iter_video_frames_yields_short_clip_count_and_fps(tmp_path: Path) -> None:
+    """Streaming decode reports the same frame count and fps as a short clip."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+
+    frames, fps = iter_video_frames(video_path)
+    decoded = list(frames)
+
+    assert fps == 30.0
+    assert len(decoded) == 4
+    assert decoded[0].shape == (16, 16, 3)
+
+
+def test_probe_video_counts_frames_without_returning_them(tmp_path: Path) -> None:
+    """probe_video returns count and fps so callers do not store decoded frames."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+
+    frame_count, fps = probe_video(video_path)
+
+    assert frame_count == 4
+    assert fps == 30.0
+
+
+def test_probe_video_rejects_when_duration_exceeds_max_seconds(tmp_path: Path) -> None:
+    """probe_video raises as soon as counted duration exceeds max_seconds."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+
+    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+        probe_video(video_path, max_seconds=0.05)
+
+    video_path.unlink()
+
+
+def test_read_video_frames_matches_iterator_frames_and_fps(tmp_path: Path) -> None:
+    """read_video_frames still returns the same decoded frames and fps."""
+    video_path = tmp_path / "short.mp4"
+    source_frames = _solid_frames(4)
+    _write_mp4(video_path, source_frames, fps=30.0)
+
+    streamed, stream_fps = iter_video_frames(video_path)
+    listed, list_fps = read_video_frames(video_path)
+
+    assert stream_fps == list_fps == 30.0
+    assert len(listed) == 4
+    for streamed_frame, listed_frame in zip(streamed, listed, strict=True):
+        np.testing.assert_array_equal(streamed_frame, listed_frame)
+
+
+def test_iter_video_frames_releases_capture_when_iteration_stops_early(
+    tmp_path: Path,
+) -> None:
+    """Stopping the frame iterator early still releases the capture."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+
+    frames, _fps = iter_video_frames(video_path)
+    next(frames)
+    frames.close()
+
+    video_path.unlink()
+
+
+def test_iter_video_frames_raises_when_unreadable(tmp_path: Path) -> None:
+    """Unreadable paths raise FileNotFoundError."""
+    missing = tmp_path / "missing.mp4"
+    with pytest.raises(FileNotFoundError):
+        iter_video_frames(missing)
+
+
+def test_probe_video_raises_when_clip_has_no_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An opened clip that yields no frames raises ValueError mentioning no frames."""
+    video_path = tmp_path / "blank.mp4"
+    video_path.write_bytes(b"placeholder")
+
+    class EmptyCapture:
+        def isOpened(self) -> bool:
+            return True
+
+        def get(self, _prop: int) -> float:
+            return 30.0
+
+        def read(self) -> tuple[bool, None]:
+            return False, None
+
+        def release(self) -> None:
+            return None
+
+    monkeypatch.setattr(cv2, "VideoCapture", lambda _path: EmptyCapture())
+    with pytest.raises(ValueError, match="no frames"):
+        probe_video(video_path)
+
+
+def test_probe_video_raises_when_fps_is_not_positive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clip with fps <= 0 raises ValueError mentioning fps must be positive."""
+    video_path = tmp_path / "badfps.mp4"
+    _write_mp4(video_path, _solid_frames(1), fps=30.0)
+    real_capture = cv2.VideoCapture
+
+    class ZeroFpsCapture:
+        def __init__(self, path: str) -> None:
+            self._inner = real_capture(path)
+
+        def isOpened(self) -> bool:
+            return self._inner.isOpened()
+
+        def get(self, prop: int) -> float:
+            if prop == cv2.CAP_PROP_FPS:
+                return 0.0
+            return float(self._inner.get(prop))
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return self._inner.read()
+
+        def release(self) -> None:
+            self._inner.release()
+
+    monkeypatch.setattr(cv2, "VideoCapture", ZeroFpsCapture)
+    with pytest.raises(ValueError, match="fps must be positive"):
+        probe_video(video_path)
 
 
 def test_extract_pose_cli_skips_when_weights_missing(tmp_path: Path) -> None:

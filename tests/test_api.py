@@ -256,17 +256,17 @@ def test_library_timing_rejects_source_longer_than_five_minutes(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """POST /library/timing rejects a Library source longer than 5 minutes."""
-    import numpy as np
-
     from hoop_vision.library.split import MAX_SOURCE_SECONDS
 
-    frame = np.zeros((8, 8, 3), dtype=np.uint8)
-    overlong = [frame] * (int(MAX_SOURCE_SECONDS * 30.0) + 1)
+    overlong_count = int(MAX_SOURCE_SECONDS * 30.0) + 1
 
-    def fake_read(_path: Path) -> tuple[list[object], float]:
-        return overlong, 30.0
+    def fake_probe(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        fps = 30.0
+        if max_seconds is not None and (overlong_count / fps) > max_seconds:
+            raise ValueError("source video is longer than 5 minutes")
+        return overlong_count, fps
 
-    monkeypatch.setattr("hoop_vision.api.library_propose.read_video_frames", fake_read)
+    monkeypatch.setattr("hoop_vision.api.library_propose.probe_video", fake_probe)
     response = client.post(
         "/library/timing",
         files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
@@ -284,18 +284,22 @@ def test_preview_allows_source_longer_than_five_minutes(
     from hoop_vision.library.split import MAX_SOURCE_SECONDS
 
     frame = np.zeros((8, 8, 3), dtype=np.uint8)
-    overlong = [frame] * (int(MAX_SOURCE_SECONDS * 30.0) + 1)
+    overlong_count = int(MAX_SOURCE_SECONDS * 30.0) + 1
 
-    def fake_read(_path: Path) -> tuple[list[object], float]:
-        return overlong, 30.0
+    def fake_iter(_path: Path) -> tuple[object, float]:
+        def frames() -> object:
+            for _ in range(overlong_count):
+                yield frame
 
-    monkeypatch.setattr("hoop_vision.api.preview.read_video_frames", fake_read)
+        return frames(), 30.0
+
+    monkeypatch.setattr("hoop_vision.api.preview.iter_video_frames", fake_iter)
     response = client.post(
         "/preview",
         files={"file": ("creator.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
     )
     assert response.status_code == 200
-    assert response.headers.get("x-frame-count") == str(len(overlong))
+    assert response.headers.get("x-frame-count") == str(overlong_count)
 
 
 def test_concurrent_upload_returns_409(

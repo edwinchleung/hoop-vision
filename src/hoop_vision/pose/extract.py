@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -208,26 +209,58 @@ def save_pose_record(
     )
 
 
-def read_video_frames(video_path: Path) -> tuple[list[np.ndarray], float]:
-    """Decode BGR frames and fps from a video file."""
+def iter_video_frames(video_path: Path) -> tuple[Iterator[np.ndarray], float]:
+    """Yield BGR frames from a video file and return fps."""
     import cv2
 
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         raise FileNotFoundError(video_path)
     fps = float(capture.get(cv2.CAP_PROP_FPS))
-    frames: list[np.ndarray] = []
-    while True:
-        ok, frame = capture.read()
-        if not ok:
-            break
-        frames.append(frame)
-    capture.release()
-    if not frames:
+
+    def frames() -> Iterator[np.ndarray]:
+        decoded = 0
+        try:
+            while True:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                decoded += 1
+                yield frame
+            if decoded == 0:
+                raise ValueError(f"video has no frames: {video_path}")
+            if fps <= 0.0:
+                raise ValueError(f"video fps must be positive: {video_path}")
+        finally:
+            capture.release()
+
+    return frames(), fps
+
+
+def probe_video(
+    video_path: Path,
+    *,
+    max_seconds: float | None = None,
+) -> tuple[int, float]:
+    """Count decoded frames without storing them, optionally enforcing a duration cap."""
+    frame_iter, fps = iter_video_frames(video_path)
+    count = 0
+    with closing(frame_iter):
+        for _frame in frame_iter:
+            count += 1
+            if max_seconds is not None and fps > 0.0 and (float(count) / fps) > max_seconds:
+                raise ValueError("source video is longer than 5 minutes")
+    if count == 0:
         raise ValueError(f"video has no frames: {video_path}")
     if fps <= 0.0:
         raise ValueError(f"video fps must be positive: {video_path}")
-    return frames, fps
+    return count, fps
+
+
+def read_video_frames(video_path: Path) -> tuple[list[np.ndarray], float]:
+    """Decode BGR frames and fps from a video file."""
+    frames, fps = iter_video_frames(video_path)
+    return list(frames), fps
 
 
 def run_pose_extraction(

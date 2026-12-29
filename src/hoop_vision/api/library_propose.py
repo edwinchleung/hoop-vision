@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hoop_vision.library.propose import propose_shot_ranges
-from hoop_vision.library.split import require_source_duration
-from hoop_vision.pose.extract import read_video_frames
+from hoop_vision.library.split import MAX_SOURCE_SECONDS
+from hoop_vision.pose.extract import probe_video
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,9 +34,8 @@ def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, floa
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        frames, fps = read_video_frames(temp_path)
-        require_source_duration(len(frames), fps)
-        return len(frames), float(fps)
+        frame_count, fps = probe_video(temp_path, max_seconds=MAX_SOURCE_SECONDS)
+        return frame_count, float(fps)
     except FileNotFoundError as exc:
         raise ValueError("video is unreadable") from exc
     finally:
