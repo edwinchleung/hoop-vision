@@ -74,7 +74,7 @@ Reprocessing the same `shot_id` creates a new run. Never overwrite a previous re
 
 Match **Base** and **Upper Release** on shooting motion, not body ratios.
 
-Package version (`hoop_vision.__version__`, currently `0.11.0`) and `PIPELINE_VERSION` (currently `0.5.0`) are separate stamps. `SCHEMA_VERSION` is integer `1`.
+Package version (`hoop_vision.__version__`, currently `0.11.1`) and `PIPELINE_VERSION` (currently `0.5.0`) are separate stamps. `SCHEMA_VERSION` is integer `1`.
 
 ## Done means
 
