@@ -8,6 +8,8 @@ import { LockPreview } from "@/components/lock-preview";
 import { ParticleField } from "@/components/particle-field";
 import { ResultPanel } from "@/components/result-panel";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Surface } from "@/components/ui/surface";
@@ -313,11 +315,8 @@ export function CreatorForm() {
             />
           ) : null}
 
-          <div className="flex max-w-xs flex-col gap-1">
-            <label htmlFor="jersey-number" className="text-sm font-medium text-ink">
-              Jersey number (optional)
-            </label>
-            <input
+          <Field id="jersey-number" label="Jersey number (optional)" className="max-w-xs">
+            <Input
               id="jersey-number"
               type="number"
               min={0}
@@ -328,9 +327,8 @@ export function CreatorForm() {
               onChange={(event) => {
                 setJerseyNumber(event.target.value);
               }}
-              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
             />
-          </div>
+          </Field>
 
           <h2 id="playback-heading" className="sr-only">
             Playback results

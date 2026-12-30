@@ -9,6 +9,7 @@ import { ClipVideoStage } from "@/components/clip-video-stage";
 import { ParticleField } from "@/components/particle-field";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { Surface } from "@/components/ui/surface";
@@ -69,9 +70,6 @@ const EMPTY_PLAYER: PlayerFields = {
   source_url: "",
   provenance: "",
 };
-
-const INPUT_CLASS =
-  "min-h-10 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 const SCENE_CUTS_BUSY_RETRY_MS = 2_000;
 
@@ -1077,7 +1075,7 @@ export function LibraryIngestForm() {
                 id={`ingest-${field.name}`}
                 label={field.required ? `${field.label} (required)` : field.label}
               >
-                <input
+                <Input
                   id={`ingest-${field.name}`}
                   name={field.name}
                   type="text"
@@ -1087,7 +1085,6 @@ export function LibraryIngestForm() {
                     const { value } = event.target;
                     setPlayer((current) => ({ ...current, [field.name]: value }));
                   }}
-                  className={INPUT_CLASS}
                 />
               </Field>
             ))}
@@ -1336,7 +1333,7 @@ export function LibraryIngestForm() {
                     {selectedRange ? (
                       <div className="grid gap-4">
                         <Field id="ingest-jersey" label="Jersey number (optional)">
-                          <input
+                          <Input
                             id="ingest-jersey"
                             type="number"
                             min={0}
@@ -1353,11 +1350,10 @@ export function LibraryIngestForm() {
                                 ),
                               });
                             }}
-                            className={INPUT_CLASS}
                           />
                         </Field>
                         <Field id="ingest-team-color" label="Team color (optional)">
-                          <input
+                          <Input
                             id="ingest-team-color"
                             type="text"
                             placeholder="home, away, or #RRGGBB"
@@ -1371,7 +1367,6 @@ export function LibraryIngestForm() {
                                 ),
                               });
                             }}
-                            className={INPUT_CLASS}
                           />
                         </Field>
                       </div>

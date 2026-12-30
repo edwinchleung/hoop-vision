@@ -7,6 +7,7 @@ import { FeatureMapGrid } from "@/components/feature-map-grid";
 import { MatchCard } from "@/components/match-card";
 import { PageFrame } from "@/components/page-frame";
 import { PosePlayback } from "@/components/pose-playback";
+import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -216,14 +217,18 @@ function MetaPanel({ detail }: { detail: ShotDetail }) {
           <MetaItem label="Frames" value={String(detail.frame_count)} />
           <MetaItem label="Pipeline" value={detail.pipeline_version} />
           <MetaItem label="Created" value={detail.created_at} />
-          <MetaItem
-            label="Quality flags"
-            value={
-              detail.quality_flags.length > 0
-                ? detail.quality_flags.join(", ")
-                : "—"
-            }
-          />
+          <div>
+            <dt className="text-muted">Quality flags</dt>
+            <dd className="mt-1 flex flex-wrap gap-1 font-mono text-ink">
+              {detail.quality_flags.length > 0
+                ? detail.quality_flags.map((flag) => (
+                    <Badge key={flag} variant="outline">
+                      {flag}
+                    </Badge>
+                  ))
+                : "—"}
+            </dd>
+          </div>
           <MetaItem label="Labels" value={labelText} className="sm:col-span-2" />
         </dl>
       </section>

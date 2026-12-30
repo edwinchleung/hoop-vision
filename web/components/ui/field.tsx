@@ -1,3 +1,4 @@
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/cn";
 
 type FieldProps = {
@@ -11,9 +12,9 @@ type FieldProps = {
 export function Field({ id, label, children, className }: FieldProps) {
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-ink">
+      <Label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
-      </label>
+      </Label>
       {children}
     </div>
   );
