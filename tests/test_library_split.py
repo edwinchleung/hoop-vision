@@ -85,6 +85,16 @@ def _flash_frames(flash_len: int, count: int = 90, size: int = 16) -> list[np.nd
     return frames
 
 
+def _pan_flash_frames(flash_len: int, count: int = 90) -> list[np.ndarray]:
+    """Official whip-pan with a short full-white flash that returns to the pan."""
+    frames = _pan_frames(count)
+    start = count // 2
+    white = np.full_like(frames[0], 255)
+    for index in range(flash_len):
+        frames[start + index] = white.copy()
+    return frames
+
+
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
     height, width = frames[0].shape[:2]
     writer = cv2.VideoWriter(
@@ -194,6 +204,11 @@ def test_brightness_flicker_produces_no_cuts() -> None:
 @pytest.mark.parametrize("flash_len", [1, 2, 3, 5, 8, 9, 15])
 def test_camera_flash_produces_no_cuts(flash_len: int) -> None:
     assert scene_cut_frames(_flash_frames(flash_len), fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 8, 14, 15, 20])
+def test_pan_camera_flash_produces_no_cuts(flash_len: int) -> None:
+    assert scene_cut_frames(_pan_flash_frames(flash_len), fps=FPS) == []
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:

@@ -81,20 +81,27 @@ def _settle_pending_cut(
     upto: int,
     lookahead: int,
 ) -> int | None:
-    """Drop a pending cut that returns to the prior scene; accept it after lookahead."""
+    """Drop a pending cut that is a flash; accept it after lookahead."""
     if pending_cut is None:
         return None
     pre_cut = recent_frames.get(pending_cut - 1)
     if pre_cut is None:
         cuts.append(pending_cut)
         return None
+    saw_flash_exit = False
     for index in range(pending_cut + 1, upto + 1):
         frame = recent_frames.get(index)
-        if frame is None:
+        previous = recent_frames.get(index - 1)
+        if frame is None or previous is None:
             continue
         if _mean_abs_diff(frame, pre_cut) <= _FLASH_RETURN_MAX_DIFF:
             return None
-        if index - pending_cut >= lookahead:
+        consecutive = _mean_abs_diff(frame, previous)
+        if saw_flash_exit and consecutive <= _FLASH_RETURN_MAX_DIFF:
+            return None
+        if consecutive > _FLASH_RETURN_MAX_DIFF:
+            saw_flash_exit = True
+        if index - pending_cut >= lookahead and not saw_flash_exit:
             cuts.append(pending_cut)
             return None
     return pending_cut
