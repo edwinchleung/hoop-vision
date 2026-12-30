@@ -25,7 +25,9 @@ _MIN_CONTENT_VAL = 5.0
 _WINDOW_WIDTH = 2
 _CONTENT_WEIGHTS = ContentDetector.Components(1.0, 1.0, 1.0, 1.0)
 _STATIC_SCENE_MAX_DIFF = 5.0
+_CONTINUATION_MAX_DIFF = 4.0
 _PAN_PROFILE_STABLE_DIFF = 1.0
+_REAPPEARED_FRAME_MAX_DIFF = 0.5
 _MAX_SCENE_SHIFT = 8
 
 
@@ -60,7 +62,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
             pending_cut = _settle_pending_cut(
                 pending_cut, recent_frames, cuts, upto=index, lookahead=lookahead
             )
-        _prune_recent_frames(recent_frames, index, pending_cut, lookahead)
+        _prune_recent_frames(recent_frames, index, pending_cut, lookahead, min_scene_len)
     if last_timecode is not None:
         for cut in detector.post_process(last_timecode):
             pending_cut = int(cut.frame_num)
@@ -99,7 +101,17 @@ def _settle_pending_cut(
         previous = recent_frames.get(index - 1)
         if frame is None:
             continue
-        if _returned_to_scene(frame, previous, pre_cut, pre_prev, pre_motion):
+        elapsed_from_pre_cut = index - (pending_cut - 1)
+        if _returned_to_scene(
+            frame,
+            previous,
+            pre_cut,
+            pre_prev,
+            pre_motion,
+            elapsed_from_pre_cut,
+            recent_frames,
+            pending_cut,
+        ):
             return None
         elapsed = index - pending_cut
         if elapsed > lookahead or (elapsed >= lookahead and not _flash_exit_frame(frame, previous)):
@@ -113,10 +125,11 @@ def _prune_recent_frames(
     index: int,
     pending_cut: int | None,
     lookahead: int,
+    min_scene_len: int,
 ) -> None:
     keep_from = index - (lookahead + _WINDOW_WIDTH + 2)
     if pending_cut is not None:
-        keep_from = min(keep_from, pending_cut - 2)
+        keep_from = min(keep_from, pending_cut - min_scene_len)
     for old in [frame_index for frame_index in recent_frames if frame_index < keep_from]:
         del recent_frames[old]
 
@@ -131,26 +144,44 @@ def _gray_frame(frame: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
 
+def _shift_overlap(
+    left: np.ndarray, right: np.ndarray, dx: int, dy: int
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return the overlapping crops that align right onto left by dx, dy."""
+    height, width = left.shape[:2]
+    left_y0, left_y1 = max(0, dy), height + min(0, dy)
+    left_x0, left_x1 = max(0, dx), width + min(0, dx)
+    right_y0, right_y1 = max(0, -dy), height + min(0, -dy)
+    right_x0, right_x1 = max(0, -dx), width + min(0, -dx)
+    if left_y1 <= left_y0 or left_x1 <= left_x0:
+        return None
+    return (
+        left[left_y0:left_y1, left_x0:left_x1],
+        right[right_y0:right_y1, right_x0:right_x1],
+    )
+
+
+def _shift_residual(left: np.ndarray, right: np.ndarray, dx: int, dy: int) -> float | None:
+    """Return BGR overlap MAD after aligning right onto left by dx, dy."""
+    overlap = _shift_overlap(left, right, dx, dy)
+    if overlap is None:
+        return None
+    return _mean_abs_diff(overlap[0], overlap[1])
+
+
 def _best_shift(left: np.ndarray, right: np.ndarray) -> tuple[int, int, float]:
     """Return dx, dy, and overlap MAD that best align right onto left."""
     left_gray = _gray_frame(left)
     right_gray = _gray_frame(right)
-    height, width = left_gray.shape
     best = (0, 0, _mean_abs_diff(left_gray, right_gray))
     for dy in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
         for dx in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
             if dx == 0 and dy == 0:
                 continue
-            left_y0, left_y1 = max(0, dy), height + min(0, dy)
-            left_x0, left_x1 = max(0, dx), width + min(0, dx)
-            right_y0, right_y1 = max(0, -dy), height + min(0, -dy)
-            right_x0, right_x1 = max(0, -dx), width + min(0, -dx)
-            if left_y1 <= left_y0 or left_x1 <= left_x0:
+            overlap = _shift_overlap(left_gray, right_gray, dx, dy)
+            if overlap is None:
                 continue
-            diff = _mean_abs_diff(
-                left_gray[left_y0:left_y1, left_x0:left_x1],
-                right_gray[right_y0:right_y1, right_x0:right_x1],
-            )
+            diff = _mean_abs_diff(overlap[0], overlap[1])
             if diff < best[2]:
                 best = (dx, dy, diff)
     return best
@@ -174,8 +205,11 @@ def _returned_to_scene(
     pre_cut: np.ndarray,
     pre_prev: np.ndarray | None,
     pre_motion: tuple[int, int],
+    elapsed_from_pre_cut: int,
+    recent_frames: dict[int, np.ndarray],
+    pending_cut: int,
 ) -> bool:
-    """True when a later frame matches the pre-cut scene, including a continuing pan."""
+    """True when a later frame belongs to the continuing pre-cut shot."""
     if pre_motion == (0, 0):
         return _mean_abs_diff(frame, pre_cut) <= _STATIC_SCENE_MAX_DIFF
     if previous is None:
@@ -183,7 +217,15 @@ def _returned_to_scene(
     dx, dy, residual = _best_shift(previous, frame)
     if residual > _STATIC_SCENE_MAX_DIFF or (dx, dy) != pre_motion:
         return False
-    return _matches_pre_cut_moving_scene(frame, pre_cut, pre_prev, pre_motion)
+    return _matches_pre_cut_moving_scene(
+        frame,
+        pre_cut,
+        pre_prev,
+        pre_motion,
+        elapsed_from_pre_cut,
+        recent_frames,
+        pending_cut,
+    )
 
 
 def _matches_pre_cut_moving_scene(
@@ -191,12 +233,34 @@ def _matches_pre_cut_moving_scene(
     pre_cut: np.ndarray,
     pre_prev: np.ndarray | None,
     pre_motion: tuple[int, int],
+    elapsed_from_pre_cut: int,
+    recent_frames: dict[int, np.ndarray],
+    pending_cut: int,
 ) -> bool:
-    """True when frame belongs to the pre-cut pan or moving-blob scene."""
-    _dx, _dy, residual = _best_shift(pre_cut, frame)
-    if residual <= _STATIC_SCENE_MAX_DIFF:
+    """True when frame continues the pre-cut pan or moving-blob shot."""
+    predicted = (
+        pre_motion[0] * elapsed_from_pre_cut,
+        pre_motion[1] * elapsed_from_pre_cut,
+    )
+    residual = _shift_residual(pre_cut, frame, predicted[0], predicted[1])
+    if residual is not None and residual <= _CONTINUATION_MAX_DIFF:
         return True
-    return _drifted_pan_profile_matches(frame, pre_cut, pre_prev, pre_motion)
+    if residual is None:
+        return _drifted_pan_profile_matches(frame, pre_cut, pre_prev, pre_motion)
+    return _reappeared_pre_cut_frame(frame, recent_frames, pending_cut)
+
+
+def _reappeared_pre_cut_frame(
+    frame: np.ndarray,
+    recent_frames: dict[int, np.ndarray],
+    pending_cut: int,
+) -> bool:
+    """True when a later frame repeats a picture from the pre-cut shot."""
+    return any(
+        _mean_abs_diff(frame, earlier) <= _REAPPEARED_FRAME_MAX_DIFF
+        for index, earlier in recent_frames.items()
+        if index < pending_cut
+    )
 
 
 def _axis_profile(frame: np.ndarray, motion: tuple[int, int]) -> np.ndarray:

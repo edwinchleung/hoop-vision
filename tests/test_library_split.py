@@ -164,6 +164,17 @@ def _similar_court_frames(
     return frames
 
 
+def _moving_similar_court_frames(
+    *,
+    count_per_scene: int = MIN_SCENE_FRAMES,
+    size: int = 64,
+) -> list[np.ndarray]:
+    """Official similar-court views with 1 px/frame camera motion on both sides."""
+    scene_a = [_court_view(index, 12, 24, size=size) for index in range(count_per_scene)]
+    scene_b = [_court_view(8 + index, 38, 26, size=size) for index in range(count_per_scene)]
+    return scene_a + scene_b
+
+
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
     height, width = frames[0].shape[:2]
     writer = cv2.VideoWriter(
@@ -246,6 +257,11 @@ def test_black_to_white_cut_is_first_frame_of_new_scene() -> None:
 
 def test_similar_court_hard_cut_returns_highlight_boundary() -> None:
     frames = _similar_court_frames()
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_moving_similar_court_hard_cut_returns_highlight_boundary() -> None:
+    frames = _moving_similar_court_frames()
     assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
 
 
