@@ -428,6 +428,21 @@ def test_flash_then_highlight_cut_keeps_real_cut() -> None:
     assert scene_cut_frames(frames, fps=FPS) == [48]
 
 
+def test_flash_then_moving_similar_court_cut_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_b = [_court_view(8 + i, 38, 26) for i in range(40)]
+    frames = scene_a + [flash] + scene_a[:7] + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [48]
+
+
+def test_moving_flash_then_moving_similar_court_cut_keeps_real_cut() -> None:
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_a = [_court_view(i, 12, 24) for i in range(40)]
+    frames = scene_a + [flash] + scene_a[-7:] + [_court_view(8 + i, 38, 26) for i in range(40)]
+    assert scene_cut_frames(frames, fps=FPS) == [48]
+
+
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
     short = 10
     frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)

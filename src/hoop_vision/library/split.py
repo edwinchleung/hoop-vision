@@ -27,7 +27,7 @@ _MIN_CONTENT_VAL = 5.0
 _WINDOW_WIDTH = 2
 _CONTENT_WEIGHTS = ContentDetector.Components(1.0, 1.0, 1.0, 1.0)
 _STATIC_SCENE_MAX_DIFF = 5.0
-_SPIKE_RECOVERY_MARGIN = 6.5
+_SPIKE_RECOVERY_MARGIN = 11.0
 _CONTINUATION_MAX_DIFF = 4.0
 _PAN_PROFILE_STABLE_DIFF = 1.0
 _REAPPEARED_FRAME_MAX_DIFF = 0.5
@@ -108,6 +108,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
                 held_drop_cut=held_drop_cut,
             )
             checked_upto = index
+        held_scene, held_drop_cut = _expire_held_scene(held_scene, held_drop_cut, index, lookahead)
         _prune_recent_frames(
             recent_frames, index, pending_cut, lookahead, min_scene_len, held_scene
         )
@@ -196,23 +197,25 @@ def _settle_pending_cut(
     if pending_cut is None:
         return None, None
     if pending_scene is None:
-        if (
-            held_scene is not None
-            and held_drop_cut is not None
-            and pending_cut - held_drop_cut <= lookahead + 1
+        pre_cut = recent_frames.get(pending_cut - 1)
+        if pre_cut is None:
+            cuts.append(pending_cut)
+            return None, None
+        pending_scene = _PendingScene(
+            pre_cut,
+            recent_frames.get(pending_cut - 2),
+            _scene_motion(recent_frames, pending_cut - 1),
+            pending_cut - 1,
+        )
+        if _reuse_held_scene_for_candidate(
+            pending_cut,
+            pending_scene,
+            held_scene,
+            held_drop_cut,
+            lookahead,
+            recent_frames,
         ):
             pending_scene = held_scene
-        else:
-            pre_cut = recent_frames.get(pending_cut - 1)
-            if pre_cut is None:
-                cuts.append(pending_cut)
-                return None, None
-            pending_scene = _PendingScene(
-                pre_cut,
-                recent_frames.get(pending_cut - 2),
-                _scene_motion(recent_frames, pending_cut - 1),
-                pending_cut - 1,
-            )
     spike_cut = pending_cut
     if held_scene is not None and held_drop_cut is not None and pending_scene is held_scene:
         spike_cut = held_drop_cut
@@ -377,7 +380,9 @@ def _returned_to_scene(
     if pre_motion == (0, 0):
         if _mean_abs_diff(frame, pre_cut) <= _STATIC_SCENE_MAX_DIFF:
             return True
-        return _recovered_from_same_shot_spike(frame, pre_cut, pre_prev, recent_frames, pending_cut)
+        return _recovered_from_same_shot_spike(
+            frame, previous, pre_cut, pre_prev, recent_frames, pending_cut
+        )
     if previous is None:
         return False
     dx, dy, residual = _best_shift(previous, frame)
@@ -472,8 +477,46 @@ def _drifted_pan_profile_matches(
     return float(np.mean(np.abs(cut_std - frame_std))) <= _STATIC_SCENE_MAX_DIFF
 
 
+def _reuse_held_scene_for_candidate(
+    pending_cut: int,
+    pending_scene: _PendingScene,
+    held_scene: _PendingScene | None,
+    held_drop_cut: int | None,
+    lookahead: int,
+    recent_frames: dict[int, np.ndarray],
+) -> bool:
+    """True when a post-flash candidate still starts on the dropped spike."""
+    if held_scene is None or held_drop_cut is None:
+        return False
+    if pending_cut - held_drop_cut > lookahead + 1:
+        return False
+    return not _returned_to_scene(
+        pending_scene.pre_cut,
+        pending_scene.pre_prev,
+        held_scene.pre_cut,
+        held_scene.pre_prev,
+        held_scene.motion,
+        pending_scene.pre_cut_index - held_scene.pre_cut_index,
+        recent_frames,
+        held_drop_cut,
+    )
+
+
+def _expire_held_scene(
+    held_scene: _PendingScene | None,
+    held_drop_cut: int | None,
+    index: int,
+    lookahead: int,
+) -> tuple[_PendingScene | None, int | None]:
+    """Drop a held pre-flash scene once no later candidate can reuse it."""
+    if held_drop_cut is None or index - held_drop_cut > lookahead + 1:
+        return None, None
+    return held_scene, held_drop_cut
+
+
 def _recovered_from_same_shot_spike(
     frame: np.ndarray,
+    previous: np.ndarray | None,
     pre_cut: np.ndarray,
     pre_prev: np.ndarray | None,
     recent_frames: dict[int, np.ndarray],
@@ -491,7 +534,17 @@ def _recovered_from_same_shot_spike(
     frame_diff = _mean_abs_diff(frame, pre_cut)
     motion_diff = 0.0 if pre_prev is None else _mean_abs_diff(pre_cut, pre_prev)
     allowed = max(_STATIC_SCENE_MAX_DIFF, motion_diff + _SPIKE_RECOVERY_MARGIN)
-    return frame_diff <= allowed and frame_diff + _STATIC_SCENE_MAX_DIFF < cut_diff
+    if frame_diff + _STATIC_SCENE_MAX_DIFF >= cut_diff:
+        return False
+    if frame_diff <= allowed:
+        return True
+    if previous is None:
+        return False
+    continuation = max(_STATIC_SCENE_MAX_DIFF, motion_diff + _STATIC_SCENE_MAX_DIFF)
+    return (
+        _mean_abs_diff(frame, previous) <= continuation
+        and frame_diff <= allowed + _STATIC_SCENE_MAX_DIFF
+    )
 
 
 def _flash_exit_frame(frame: np.ndarray, previous: np.ndarray | None) -> bool:
