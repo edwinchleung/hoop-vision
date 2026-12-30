@@ -548,6 +548,97 @@ def test_flash_then_similar_court_with_luma_mad_above_gate_keeps_real_cut() -> N
     assert scene_cut_frames(frames, fps=FPS) == [41]
 
 
+def _brightness_residual_frames(frames: list[np.ndarray], delta: int) -> list[np.ndarray]:
+    return [np.clip(frame.astype(np.int16) + delta, 0, 255).astype(np.uint8) for frame in frames]
+
+
+def test_static_court_plus_six_brightness_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    plus6 = _brightness_residual_frames(scene_a, 6)
+    assert scene_cut_frames(scene_a + plus6, fps=FPS) == []
+
+
+def test_flash_then_plus_six_same_play_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    plus6 = _brightness_residual_frames(scene_a, 6)
+    assert scene_cut_frames(scene_a + [flash] + plus6, fps=FPS) == []
+
+
+def test_flash_then_plus_eight_same_play_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    plus8 = _brightness_residual_frames(scene_a, 8)
+    assert scene_cut_frames(scene_a + [flash] + plus8, fps=FPS) == []
+
+
+def test_two_frame_flash_then_plus_eight_same_play_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    plus8 = _brightness_residual_frames(scene_a, 8)
+    assert scene_cut_frames(scene_a + [flash, flash] + plus8, fps=FPS) == []
+
+
+def test_eight_frame_flash_then_plus_eight_same_play_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    plus8 = _brightness_residual_frames(scene_a, 8)
+    assert scene_cut_frames(scene_a + [flash] * 8 + plus8, fps=FPS) == []
+
+
+def test_moving_flash_then_plus_eight_same_play_produces_no_cuts() -> None:
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    moving_a = [_court_view(i, 12, 24) for i in range(40)]
+    moving_plus8 = _brightness_residual_frames(moving_a, 8)
+    assert scene_cut_frames(moving_a + [flash] + moving_plus8, fps=FPS) == []
+
+
+def test_flash_then_seven_returns_then_plus_eight_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    plus8 = _brightness_residual_frames(scene_a, 8)
+    assert scene_cut_frames(scene_a + [flash] + scene_a[:7] + plus8, fps=FPS) == []
+
+
+def test_static_court_then_inverted_returns_highlight_boundary() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    inverted = [np.clip(255 - scene_a[0], 0, 255).astype(np.uint8) for _ in range(40)]
+    assert scene_cut_frames(scene_a + inverted, fps=FPS) == [40]
+
+
+def test_flash_then_inverted_court_keeps_highlight_start() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    inverted = [np.clip(255 - scene_a[0], 0, 255).astype(np.uint8) for _ in range(40)]
+    assert scene_cut_frames(scene_a + [flash] + inverted, fps=FPS) == [41]
+
+
+def test_static_court_then_bright_returns_highlight_boundary() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    bright = _solid_frames(40, 220, size=64)
+    assert scene_cut_frames(scene_a + bright, fps=FPS) == [40]
+
+
+def test_flash_then_bright_scene_keeps_highlight_start() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    bright = _solid_frames(40, 220, size=64)
+    assert scene_cut_frames(scene_a + [flash] + bright, fps=FPS) == [41]
+
+
+def test_two_frame_flash_then_inverted_court_keeps_highlight_start() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    inverted = [np.clip(255 - scene_a[0], 0, 255).astype(np.uint8) for _ in range(40)]
+    assert scene_cut_frames(scene_a + [flash, flash] + inverted, fps=FPS) == [42]
+
+
+def test_one_frame_same_play_court_flash_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    assert scene_cut_frames(scene_a + [flash] + scene_a, fps=FPS) == []
+
+
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
     short = 10
     frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)
