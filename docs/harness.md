@@ -75,6 +75,8 @@ On Windows, install Chromium with `pnpm exec playwright install chromium`. On Li
 
 The browser talks only to Next `/api/*`. Route handlers proxy to FastAPI (`HOOP_API_URL`, default `http://127.0.0.1:8000` on the host). Node **24** is required (`web/package.json` `engines.node`, `.nvmrc`). pnpm is `9.15.0`.
 
+The product UI is a forced dark Dala adaptation: void `#000000`, bone `#ffffff`, ash `#9a9a9a`, silver `#bdbdbd`, Electric Iris `#8052ff` for the filled primary CTA, saffron `#ffb829` for small uppercase labels, and Deep Verdant `#15846e` in the logo mark and particle field. Type is Inter. Primitives come from shadcn React Aria, History and metrics tables from BoardUI, and motion from Animate UI.
+
 ## Windows PowerShell
 
 The host shell is PowerShell. Prefer the Python CLIs above over bash-only scripts.

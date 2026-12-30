@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 — 2026-12-30
+
+Package version `0.10.0`. Pipeline version remains `0.5.0`. The product UI is a forced-dark Dala adaptation: Inter, void canvas, violet primary CTA, saffron labels, shadcn React Aria primitives, BoardUI tables, and Animate UI motion. Creator, History, Library, and Settings keep the same tool-page flows.
+
 ## 0.9.0 — 2026-12-30
 
 Package version `0.9.0`. Pipeline version remains `0.5.0`. The Library highlight editor scans camera cuts first, then runs Find shots only inside the opened scene. HoopVision does not download footage.
