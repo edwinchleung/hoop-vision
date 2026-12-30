@@ -13,7 +13,9 @@ from hoop_vision.api.library_ingest import parse_library_clips, parse_library_ra
 from hoop_vision.api.library_propose import (
     LibraryProposeRequest,
     inspect_library_timing,
+    inspect_library_timing_path,
     inspect_propose_video,
+    write_library_temp_video,
 )
 from hoop_vision.api.payloads import (
     catalog_row_payload,
@@ -309,11 +311,17 @@ def create_app() -> FastAPI:
         if not filename.lower().endswith(".mp4"):
             raise HTTPException(status_code=400, detail="clip must be an .mp4 file")
         try:
-            inspect_library_timing(body, filename)
+            temp_path = write_library_temp_video(body, filename)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        job = jobs.try_start_library_scene_cuts(video_bytes=body, filename=filename)
+        try:
+            inspect_library_timing_path(temp_path)
+        except ValueError as exc:
+            temp_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        job = jobs.try_start_library_scene_cuts(video_path=temp_path, filename=filename)
         if job is None:
+            temp_path.unlink(missing_ok=True)
             raise HTTPException(status_code=409, detail="another job is already in progress")
         return {"job_id": job.job_id, "status": "queued"}
 

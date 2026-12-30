@@ -31,6 +31,7 @@ RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE = 12, 14, 16
 
 
 MIN_SCENE_FRAMES = 30  # ~1s at FPS
+WIDE_FRAME_WIDTH = 320  # above the ~256 px analysis width
 
 
 def _solid_frames(count: int, value: int, size: int = 16) -> list[np.ndarray]:
@@ -175,6 +176,16 @@ def _moving_similar_court_frames(
     return scene_a + scene_b
 
 
+def _wide_frames(frames: list[np.ndarray], width: int = WIDE_FRAME_WIDTH) -> list[np.ndarray]:
+    """Nearest-neighbor scale frames so analysis downscale has to run."""
+    wide: list[np.ndarray] = []
+    for frame in frames:
+        height, src_width = frame.shape[:2]
+        new_height = max(1, round(height * width / src_width))
+        wide.append(cv2.resize(frame, (width, new_height), interpolation=cv2.INTER_NEAREST))
+    return wide
+
+
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
     height, width = frames[0].shape[:2]
     writer = cv2.VideoWriter(
@@ -310,6 +321,69 @@ def test_camera_flash_produces_no_cuts(flash_len: int) -> None:
 @pytest.mark.parametrize("flash_len", [1, 8, 14, 15, 20])
 def test_pan_camera_flash_produces_no_cuts(flash_len: int) -> None:
     assert scene_cut_frames(_pan_flash_frames(flash_len), fps=FPS) == []
+
+
+def test_wide_black_to_white_cut_is_first_frame_of_new_scene() -> None:
+    frames = _wide_frames(_solid_frames(MIN_SCENE_FRAMES, 0) + _solid_frames(MIN_SCENE_FRAMES, 255))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_wide_similar_court_hard_cut_returns_highlight_boundary() -> None:
+    frames = _wide_frames(_similar_court_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_wide_moving_similar_court_hard_cut_returns_highlight_boundary() -> None:
+    frames = _wide_frames(_moving_similar_court_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+@pytest.mark.parametrize("flash_len", [8, 9, 15])
+def test_wide_similar_court_flash_cuts_once_at_highlight_not_on_flash(flash_len: int) -> None:
+    frames = _wide_frames(_similar_court_frames(flash_len=flash_len))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_wide_synthetic_pan_produces_no_cuts() -> None:
+    frames = _wide_frames(_pan_frames(90))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_same_velocity_pan_hard_cut_returns_highlight_boundary() -> None:
+    frames = _wide_frames(_pan_frames(MIN_SCENE_FRAMES) + _other_pan_frames(MIN_SCENE_FRAMES))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_wide_moving_blob_produces_no_cuts() -> None:
+    frames = _wide_frames(_moving_blob_frames(90))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_brightness_flicker_produces_no_cuts() -> None:
+    frames = _wide_frames(_flicker_frames(90))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2, 3, 5, 8, 9, 15])
+def test_wide_camera_flash_produces_no_cuts(flash_len: int) -> None:
+    frames = _wide_frames(_flash_frames(flash_len))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 8, 14, 15, 20])
+def test_wide_pan_camera_flash_produces_no_cuts(flash_len: int) -> None:
+    frames = _wide_frames(_pan_flash_frames(flash_len))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:

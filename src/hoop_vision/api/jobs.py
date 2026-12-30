@@ -9,13 +9,10 @@ from pathlib import Path
 from typing import Literal
 
 from hoop_vision.api.library_ingest import run_library_ingest
-from hoop_vision.api.library_propose import (
-    LibraryProposeRequest,
-    run_library_propose,
-    run_library_scene_cuts,
-)
+from hoop_vision.api.library_propose import LibraryProposeRequest, run_library_propose
 from hoop_vision.api.payloads import upload_result_payload
 from hoop_vision.app.pipeline import process_upload
+from hoop_vision.library.propose import scan_scene_ranges
 from hoop_vision.library.upload import LibraryUploadRequest
 
 JobStatus = Literal["queued", "running", "succeeded", "failed"]
@@ -56,7 +53,7 @@ class LibrarySceneCutsJob:
     stage: LibrarySceneCutsStage = "upload"
     error: str | None = None
     result: dict[str, object] | None = None
-    _bytes: bytes = field(repr=False, default=b"")
+    _temp_path: Path | None = field(repr=False, default=None)
     _filename: str = field(repr=False, default="clip.mp4")
 
 
@@ -172,7 +169,7 @@ class UploadJobManager:
             return self._propose_jobs.get(job_id)
 
     def try_start_library_scene_cuts(
-        self, *, video_bytes: bytes, filename: str
+        self, *, video_path: Path, filename: str
     ) -> LibrarySceneCutsJob | None:
         """Queue a scene-cut scan job when the single-flight slot is free."""
         if not self._slot.acquire(blocking=False):
@@ -180,7 +177,7 @@ class UploadJobManager:
         self._slot_held = True
         job = LibrarySceneCutsJob(
             job_id=str(uuid.uuid4()),
-            _bytes=video_bytes,
+            _temp_path=video_path,
             _filename=filename,
         )
         with self._jobs_lock:
@@ -274,12 +271,17 @@ class UploadJobManager:
         job.status = "running"
         job.stage = "cuts"
         try:
-            job.result = run_library_scene_cuts(job._bytes, job._filename)
+            temp_path = job._temp_path
+            if temp_path is None:
+                raise ValueError("scene-cuts temp path is missing")
+            job.result = scan_scene_ranges(temp_path)
             status: JobStatus = "succeeded"
         except Exception as exc:
             job.error = str(exc)
             status = "failed"
         finally:
+            if job._temp_path is not None:
+                job._temp_path.unlink(missing_ok=True)
             self._release_slot()
         job.stage = "done"
         job.status = status

@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from hoop_vision.library.propose import propose_shot_ranges, scan_scene_ranges
+from hoop_vision.library.propose import propose_shot_ranges
 from hoop_vision.library.split import MAX_SOURCE_SECONDS
 from hoop_vision.pose.extract import inspect_video_timing, probe_video
 
@@ -27,19 +27,30 @@ class LibraryProposeRequest:
     team_color: str | None = None
 
 
-def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, float]:
-    """Read Library timing and reject unreadable, empty, or over-long clips."""
+def write_library_temp_video(video_bytes: bytes, filename: str) -> Path:
+    """Write an upload to a NamedTemporaryFile and return its path."""
     if not video_bytes:
         raise ValueError("upload is empty")
     suffix = Path(filename).suffix or ".mp4"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
         handle.write(video_bytes)
-        temp_path = Path(handle.name)
+        return Path(handle.name)
+
+
+def inspect_library_timing_path(video_path: Path) -> tuple[int, float]:
+    """Read Library timing from a written clip and reject unreadable or over-long sources."""
     try:
-        frame_count, fps = inspect_video_timing(temp_path, max_seconds=MAX_SOURCE_SECONDS)
+        frame_count, fps = inspect_video_timing(video_path, max_seconds=MAX_SOURCE_SECONDS)
         return frame_count, float(fps)
     except FileNotFoundError as exc:
         raise ValueError("video is unreadable") from exc
+
+
+def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, float]:
+    """Read Library timing and reject unreadable, empty, or over-long clips."""
+    temp_path = write_library_temp_video(video_bytes, filename)
+    try:
+        return inspect_library_timing_path(temp_path)
     finally:
         temp_path.unlink(missing_ok=True)
 
@@ -74,18 +85,6 @@ def inspect_propose_video(
     if click_frame < scene_start or click_frame > scene_end:
         raise ValueError("click_frame is outside the cut range")
     return frame_count, fps
-
-
-def run_library_scene_cuts(video_bytes: bytes, filename: str) -> dict[str, object]:
-    """Write the source to a temp file and return camera-cut scene spans."""
-    suffix = Path(filename).suffix or ".mp4"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
-        handle.write(video_bytes)
-        temp_path = Path(handle.name)
-    try:
-        return scan_scene_ranges(temp_path)
-    finally:
-        temp_path.unlink(missing_ok=True)
 
 
 def run_library_propose(request: LibraryProposeRequest) -> dict[str, object]:

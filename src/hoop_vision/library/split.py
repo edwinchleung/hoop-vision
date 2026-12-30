@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 from scenedetect import AdaptiveDetector, ContentDetector, FrameTimecode
+from scenedetect.scene_manager import compute_downscale_factor
 
 from hoop_vision.pose.extract import (
     inspect_video_timing,
@@ -29,6 +31,16 @@ _CONTINUATION_MAX_DIFF = 4.0
 _PAN_PROFILE_STABLE_DIFF = 1.0
 _REAPPEARED_FRAME_MAX_DIFF = 0.5
 _MAX_SCENE_SHIFT = 8
+_SHIFT_REF_WIDTH = 64
+_ANALYSIS_KERNEL_SIZE = 7
+
+
+class _PendingScene(NamedTuple):
+    """Cached pre-cut analysis frames and pan motion for one pending cut."""
+
+    pre_cut: np.ndarray
+    pre_prev: np.ndarray | None
+    motion: tuple[int, int]
 
 
 def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
@@ -42,32 +54,62 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
         window_width=_WINDOW_WIDTH,
         min_content_val=_MIN_CONTENT_VAL,
         weights=_CONTENT_WEIGHTS,
+        kernel_size=_ANALYSIS_KERNEL_SIZE,
     )
     lookahead = _flash_lookahead_frames(min_scene_len)
     cuts: list[int] = []
     recent_frames: dict[int, np.ndarray] = {}
     pending_cut: int | None = None
+    pending_scene: _PendingScene | None = None
+    checked_upto = -1
+    downscale_factor: float | None = None
     last_timecode: FrameTimecode | None = None
     last_index = -1
     for index, frame in enumerate(frames):
         last_index = index
-        bgr = np.array(_bgr_frame(frame), copy=True)
-        recent_frames[index] = bgr
+        if downscale_factor is None:
+            downscale_factor = float(compute_downscale_factor(int(np.asarray(frame).shape[1])))
+        analysis = _analysis_frame(frame, downscale_factor)
+        recent_frames[index] = analysis
         last_timecode = FrameTimecode(index, fps=fps)
-        pending_cut = _settle_pending_cut(
-            pending_cut, recent_frames, cuts, upto=index, lookahead=lookahead
+        pending_cut, pending_scene = _settle_pending_cut(
+            pending_cut,
+            pending_scene,
+            recent_frames,
+            cuts,
+            after=checked_upto,
+            upto=index,
+            lookahead=lookahead,
         )
-        for cut in detector.process_frame(last_timecode, bgr):
+        checked_upto = index
+        for cut in detector.process_frame(last_timecode, analysis):
             pending_cut = int(cut.frame_num)
-            pending_cut = _settle_pending_cut(
-                pending_cut, recent_frames, cuts, upto=index, lookahead=lookahead
+            pending_scene = None
+            checked_upto = pending_cut
+            pending_cut, pending_scene = _settle_pending_cut(
+                pending_cut,
+                pending_scene,
+                recent_frames,
+                cuts,
+                after=checked_upto,
+                upto=index,
+                lookahead=lookahead,
             )
+            checked_upto = index
         _prune_recent_frames(recent_frames, index, pending_cut, lookahead, min_scene_len)
     if last_timecode is not None:
         for cut in detector.post_process(last_timecode):
             pending_cut = int(cut.frame_num)
-    pending_cut = _settle_pending_cut(
-        pending_cut, recent_frames, cuts, upto=last_index, lookahead=lookahead
+            pending_scene = None
+            checked_upto = pending_cut
+    pending_cut, _pending_scene = _settle_pending_cut(
+        pending_cut,
+        pending_scene,
+        recent_frames,
+        cuts,
+        after=checked_upto,
+        upto=last_index,
+        lookahead=lookahead,
     )
     if pending_cut is not None:
         cuts.append(pending_cut)
@@ -81,22 +123,29 @@ def _flash_lookahead_frames(min_scene_len: int) -> int:
 
 def _settle_pending_cut(
     pending_cut: int | None,
+    pending_scene: _PendingScene | None,
     recent_frames: dict[int, np.ndarray],
     cuts: list[int],
     *,
+    after: int,
     upto: int,
     lookahead: int,
-) -> int | None:
+) -> tuple[int | None, _PendingScene | None]:
     """Drop a pending cut that returns to the pre-cut scene; accept it after lookahead."""
     if pending_cut is None:
-        return None
-    pre_cut = recent_frames.get(pending_cut - 1)
-    if pre_cut is None:
-        cuts.append(pending_cut)
-        return None
-    pre_prev = recent_frames.get(pending_cut - 2)
-    pre_motion = _scene_motion(recent_frames, pending_cut - 1)
-    for index in range(pending_cut + 1, upto + 1):
+        return None, None
+    if pending_scene is None:
+        pre_cut = recent_frames.get(pending_cut - 1)
+        if pre_cut is None:
+            cuts.append(pending_cut)
+            return None, None
+        pending_scene = _PendingScene(
+            pre_cut,
+            recent_frames.get(pending_cut - 2),
+            _scene_motion(recent_frames, pending_cut - 1),
+        )
+    start = max(pending_cut, after)
+    for index in range(start + 1, upto + 1):
         frame = recent_frames.get(index)
         previous = recent_frames.get(index - 1)
         if frame is None:
@@ -105,19 +154,19 @@ def _settle_pending_cut(
         if _returned_to_scene(
             frame,
             previous,
-            pre_cut,
-            pre_prev,
-            pre_motion,
+            pending_scene.pre_cut,
+            pending_scene.pre_prev,
+            pending_scene.motion,
             elapsed_from_pre_cut,
             recent_frames,
             pending_cut,
         ):
-            return None
+            return None, None
         elapsed = index - pending_cut
         if elapsed > lookahead or (elapsed >= lookahead and not _flash_exit_frame(frame, previous)):
             cuts.append(pending_cut)
-            return None
-    return pending_cut
+            return None, None
+    return pending_cut, pending_scene
 
 
 def _prune_recent_frames(
@@ -169,13 +218,53 @@ def _shift_residual(left: np.ndarray, right: np.ndarray, dx: int, dy: int) -> fl
     return _mean_abs_diff(overlap[0], overlap[1])
 
 
+def _max_scene_shift(frame: np.ndarray) -> int:
+    """Return the pan search radius scaled to this analysis frame width."""
+    width = int(frame.shape[1])
+    return max(_MAX_SCENE_SHIFT, round(_MAX_SCENE_SHIFT * width / _SHIFT_REF_WIDTH))
+
+
 def _best_shift(left: np.ndarray, right: np.ndarray) -> tuple[int, int, float]:
     """Return dx, dy, and overlap MAD that best align right onto left."""
     left_gray = _gray_frame(left)
     right_gray = _gray_frame(right)
     best = (0, 0, _mean_abs_diff(left_gray, right_gray))
-    for dy in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
-        for dx in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
+    max_shift = _max_scene_shift(left)
+    step = 1 if max_shift <= _MAX_SCENE_SHIFT else 2
+    best = _search_shifts(left_gray, right_gray, max_shift, step, best)
+    if step > 1:
+        best = _search_shifts(
+            left_gray,
+            right_gray,
+            max_shift,
+            1,
+            best,
+            center=(best[0], best[1]),
+            radius=step,
+        )
+    return best
+
+
+def _search_shifts(
+    left_gray: np.ndarray,
+    right_gray: np.ndarray,
+    max_shift: int,
+    step: int,
+    best: tuple[int, int, float],
+    *,
+    center: tuple[int, int] | None = None,
+    radius: int | None = None,
+) -> tuple[int, int, float]:
+    """Return the lowest-MAD integer shift in a stepped or local window."""
+    if center is None:
+        dy_values = range(-max_shift, max_shift + 1, step)
+        dx_values = range(-max_shift, max_shift + 1, step)
+    else:
+        span = max_shift if radius is None else radius
+        dy_values = range(max(-max_shift, center[1] - span), min(max_shift, center[1] + span) + 1)
+        dx_values = range(max(-max_shift, center[0] - span), min(max_shift, center[0] + span) + 1)
+    for dy in dy_values:
+        for dx in dx_values:
             if dx == 0 and dy == 0:
                 continue
             overlap = _shift_overlap(left_gray, right_gray, dx, dy)
@@ -468,6 +557,19 @@ def require_source_duration(frame_count: int, fps: float) -> None:
     """Raise ValueError when the source is longer than MAX_SOURCE_SECONDS."""
     if source_duration_seconds(frame_count, fps) > MAX_SOURCE_SECONDS:
         raise ValueError(source_duration_limit_message(MAX_SOURCE_SECONDS))
+
+
+def _analysis_frame(frame: np.ndarray, downscale_factor: float) -> np.ndarray:
+    """Return a BGR analysis copy, downscaled when the source is wider than 256 px."""
+    bgr = _bgr_frame(frame)
+    if downscale_factor <= 1.0:
+        return np.array(bgr, copy=True)
+    height, width = bgr.shape[:2]
+    size = (
+        max(1, round(width / downscale_factor)),
+        max(1, round(height / downscale_factor)),
+    )
+    return cv2.resize(bgr, size, interpolation=cv2.INTER_LINEAR)
 
 
 def _bgr_frame(frame: np.ndarray) -> np.ndarray:
