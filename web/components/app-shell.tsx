@@ -15,6 +15,9 @@ const NAV = [
   { href: "/settings", label: "Settings" },
 ] as const;
 
+const NAV_LABEL_CLASS =
+  "text-[14px] font-semibold uppercase tracking-[0.025em]";
+
 function isActive(pathname: string, href: string): boolean {
   if (href === "/") {
     return pathname === "/";
@@ -84,35 +87,31 @@ function AppShellFrame({
   }, []);
 
   return (
-    <div className="flex min-h-full flex-col bg-canvas md:flex-row">
-      <aside className="hidden w-56 shrink-0 border-r border-line bg-surface md:flex md:flex-col">
-        <MotionBrand />
-        <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-3 py-4">
-          {NAV.map((item) => (
-            <NavLink
-              key={item.href}
-              href={item.href}
-              label={item.label}
-              active={isActive(pathname, item.href)}
-              className="min-h-10 rounded-lg px-3 py-2.5 text-sm font-medium"
-            />
-          ))}
-        </nav>
-        <HealthChip health={health} className="m-4" />
-      </aside>
-
-      <div className="flex min-h-0 flex-1 flex-col">
-        {fixture ? <FixtureBanner /> : null}
-        <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 md:hidden">
-          <MotionBrand compact />
-          <HealthChip health={health} />
-        </header>
-        <main className="flex-1 overflow-auto pb-20 md:pb-0">{children}</main>
-      </div>
-
+    <div className="flex min-h-full flex-col bg-canvas">
+      {fixture ? <FixtureBanner /> : null}
+      <header className="sticky top-0 z-20 bg-transparent">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <Wordmark />
+          <nav
+            aria-label="Main"
+            className="hidden items-center gap-6 md:flex"
+          >
+            {NAV.map((item) => (
+              <NavLink
+                key={item.href}
+                href={item.href}
+                label={item.label}
+                active={isActive(pathname, item.href)}
+              />
+            ))}
+          </nav>
+          <HealthStatus health={health} />
+        </div>
+      </header>
+      <main className="flex-1 overflow-auto pb-20 md:pb-0">{children}</main>
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-surface md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-canvas md:hidden"
       >
         {NAV.map((item) => (
           <NavLink
@@ -120,7 +119,7 @@ function AppShellFrame({
             href={item.href}
             label={item.label}
             active={isActive(pathname, item.href)}
-            className="flex min-h-11 flex-1 flex-col items-center justify-center gap-1 py-2 text-xs font-medium"
+            className="flex min-h-11 flex-1 items-center justify-center py-2"
           />
         ))}
       </nav>
@@ -128,26 +127,18 @@ function AppShellFrame({
   );
 }
 
-function MotionBrand({ compact = false }: { compact?: boolean }) {
+function Wordmark() {
   return (
-    <div
-      className={cn(
-        "border-b border-line px-4 py-4",
-        compact && "border-0 px-0 py-0",
-      )}
+    <Link
+      href="/"
+      className="inline-flex items-center gap-2 text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
     >
-      <p className="font-mono text-[10px] uppercase tracking-[0.35em] text-muted">
-        HoopVision
-      </p>
-      <p
-        className={cn(
-          "font-semibold tracking-tight text-ink",
-          compact ? "text-base" : "mt-1 text-lg",
-        )}
-      >
-        Court Lab
-      </p>
-    </div>
+      <span
+        className="inline-block size-2.5 rotate-45 bg-verdant"
+        aria-hidden
+      />
+      <span className="text-base font-semibold tracking-tight">HoopVision</span>
+    </Link>
   );
 }
 
@@ -166,10 +157,10 @@ function NavLink({
     <Link
       href={href}
       className={cn(
-        "inline-flex items-center text-ink transition-colors outline-none",
-        "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
-        active && "bg-accent/10 text-accent",
-        !active && "hover:bg-canvas",
+        "inline-flex items-center bg-transparent transition-colors outline-none",
+        NAV_LABEL_CLASS,
+        "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
+        active ? "text-ink" : "text-muted hover:text-silver",
         className,
       )}
     >
@@ -178,44 +169,24 @@ function NavLink({
   );
 }
 
-function HealthChip({
-  health,
-  className,
-}: {
-  health: "loading" | "ok" | "down";
-  className?: string;
-}) {
+function HealthStatus({ health }: { health: "loading" | "ok" | "down" }) {
   const label =
     health === "loading"
       ? "Checking API…"
       : health === "ok"
         ? "API online"
         : "API offline";
-  const tone =
-    health === "ok"
-      ? "bg-success/10 text-success ring-success/30"
-      : health === "down"
-        ? "bg-danger/10 text-danger ring-danger/30"
-        : "bg-canvas text-muted ring-line";
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset",
-        tone,
-        className,
+        "text-xs font-normal",
+        health === "ok" && "text-muted",
+        health === "down" && "text-danger",
+        health === "loading" && "text-muted",
       )}
       role="status"
     >
-      <span
-        className={cn(
-          "size-2 rounded-full",
-          health === "ok" && "bg-success",
-          health === "down" && "bg-danger",
-          health === "loading" && "animate-pulse bg-muted",
-        )}
-        aria-hidden
-      />
       {label}
     </span>
   );

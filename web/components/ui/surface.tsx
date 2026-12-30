@@ -2,7 +2,7 @@ import { cn } from "@/lib/cn";
 
 type SurfaceProps = React.HTMLAttributes<HTMLDivElement>;
 
-/** White panel with a line border and consistent padding. */
+/** Dark panel with a line border and consistent padding. */
 export function Surface({ className, children, ...props }: SurfaceProps) {
   return (
     <div

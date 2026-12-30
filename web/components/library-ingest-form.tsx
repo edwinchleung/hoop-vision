@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ClipRangeList } from "@/components/clip-range-list";
 import { ClipTimeline } from "@/components/clip-timeline";
 import { ClipVideoStage } from "@/components/clip-video-stage";
+import { ParticleField } from "@/components/particle-field";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -1125,13 +1126,14 @@ export function LibraryIngestForm() {
               addFiles(event.dataTransfer.files);
             }}
             className={cn(
-              "rounded-xl border border-dashed border-line bg-canvas px-6 py-10 text-center focus-within:ring-2 focus-within:ring-accent",
+              "relative overflow-hidden rounded-xl border border-dashed border-line bg-canvas px-6 py-10 text-center focus-within:ring-2 focus-within:ring-accent",
               busy && "opacity-50",
             )}
           >
+            {activeSource ? null : <ParticleField />}
             <label
               className={cn(
-                "flex flex-col items-center gap-2",
+                "relative z-10 flex flex-col items-center gap-2",
                 busy ? "cursor-not-allowed" : "cursor-pointer",
               )}
             >

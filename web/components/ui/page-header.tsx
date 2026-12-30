@@ -7,9 +7,11 @@ type PageHeaderProps = {
 export function PageHeader({ title, description }: PageHeaderProps) {
   return (
     <header className="mb-8">
-      <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+      <h1 className="text-[42px] font-normal leading-none tracking-[-0.03em] text-ink sm:text-[48px]">
+        {title}
+      </h1>
       {description ? (
-        <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted">
+        <p className="mt-3 max-w-2xl text-[18px] font-extralight leading-relaxed text-silver">
           {description}
         </p>
       ) : null}

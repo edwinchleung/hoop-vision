@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { JobProgress } from "@/components/job-progress";
 import { LockPreview } from "@/components/lock-preview";
+import { ParticleField } from "@/components/particle-field";
 import { ResultPanel } from "@/components/result-panel";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -255,9 +256,10 @@ export function CreatorForm() {
               event.preventDefault();
             }}
             onDrop={onDrop}
-            className="rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
+            className="relative overflow-hidden rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
           >
-            <label className="flex cursor-pointer flex-col items-center gap-2">
+            {file ? null : <ParticleField />}
+            <label className="relative z-10 flex cursor-pointer flex-col items-center gap-2">
               <span className="text-base font-medium text-ink">
                 Drop a clip or browse
               </span>
