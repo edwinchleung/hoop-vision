@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 — 2026-12-30
+
+Package version `0.11.0`. Pipeline version remains `0.5.0`. Live Library camera cuts use PySceneDetect AdaptiveDetector with a flash-return filter so a play stays intact through a pan or flash. Find shots still poses every frame of the opened scene and returns scene-local joints; the Library editor draws a separate Shooter skeleton box synced to the player. Timing is a cheap inspect, live camera cuts decode the highlight once, range reads seek, and Find shots reuses YOLO and RTMW3D across jobs. Source highlights stay capped at 40 minutes. HoopVision does not download footage.
+
 ## 0.10.0 — 2026-12-30
 
 Package version `0.10.0`. Pipeline version remains `0.5.0`. The product UI is a forced-dark Dala adaptation: Inter, void canvas, violet primary CTA, saffron labels, shadcn React Aria primitives, BoardUI tables, and Animate UI motion. Creator, History, Library, and Settings keep the same tool-page flows.

@@ -1,6 +1,6 @@
 # Library inbox ingest
 
-The Library page clip editor takes a local highlight (up to 40 minutes), proposes shot ranges, and writes trimmed inbox clips. Library decode streams frames, so a 40-minute source does not require holding every frame in RAM. The CLI still ingests owned or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Do not download NBA, YouTube, or other third-party highlight footage.
+The Library page clip editor takes a local highlight (up to 40 minutes), proposes shot ranges, and writes trimmed inbox clips. Library decode streams frames, so a 40-minute source does not require holding every frame in RAM. Timing is a cheap open/first-frame/metadata inspect. Live camera cuts decode the highlight once. Range reads seek. Find shots reuses YOLO and RTMW3D across jobs. The CLI still ingests owned or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Do not download NBA, YouTube, or other third-party highlight footage.
 
 ## Layout
 
@@ -60,12 +60,12 @@ Shared fields follow the sidecar rules above, except the web form does not take 
 - **Source URL** or **Provenance**: fill at least one.
 - **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
 
-The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 40 minutes are rejected. Timing, the camera-cut scan, Find shots, range cuts, and ingest decode the highlight by streaming frames instead of loading the full clip into memory.
+The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 40 minutes are rejected. Timing opens the file, reads fps and size, decodes the first frame, and uses the metadata frame count when that count is trustworthy. Live camera cuts stream the highlight once through the detector. Find shots, range cuts, and ingest seek to the needed frames and stream only that span. Decode still avoids loading the full clip into memory.
 
 Web flow:
 
-1. Upload a highlight. The page runs a camera-cut scan (`POST /library/scene-cuts`, polled at `GET /library/scene-cuts/{job_id}`).
-2. Open a scene from the camera-cut list, click the shooter on a frame inside that scene, then **Find shots** in that scene only (`POST /library/propose-clips` via `/api/library/propose-clips`, polled at `GET /library/propose-clips/{job_id}`).
+1. Upload a highlight. The page runs a camera-cut scan (`POST /library/scene-cuts`, polled at `GET /library/scene-cuts/{job_id}`). Live cuts use PySceneDetect `AdaptiveDetector` (HSV/luma content score and rolling-average threshold), about 1 second minimum scene length from fps, and a flash-return filter. Zero false cuts is the requirement; a rare dissolve may be missed rather than splitting a play on a pan or flash.
+2. Open a scene from the camera-cut list, click the shooter on a frame inside that scene, then **Find shots** in that scene only (`POST /library/propose-clips` via `/api/library/propose-clips`, polled at `GET /library/propose-clips/{job_id}`). Find shots still locks and poses every frame of the opened scene. The propose result includes `scene_start`, scene-local `keypoints_2d`, and `scores`. The Library editor draws a separate `Shooter skeleton` box synced to the player. Find shots does not write `pose.npz`.
 3. Adjust proposed ranges, or add a clip by hand. Click the shooter on a frame inside every kept range. Jersey number and team color stay optional per clip.
 4. **Ingest clips** posts `POST /library/ingest` with one source file and a `ranges` JSON array. The job cuts each kept range, remaps `click_frame` into the trimmed clip, writes one inbox pair per range, and runs inbox ingest.
 
@@ -75,7 +75,7 @@ When a stem is already taken, the job adds a numeric suffix. Each web submit run
 
 A successful ingest rebuilds `library.json` from accepted ledger records only and refreshes the player list. After a clean ingest the editor clears the active source.
 
-In fixture mode (`HOOP_UI_FIXTURE=1`), the camera-cut scan returns one whole-source scene when the clip has at least 3 frames (otherwise `scenes` is empty). Find shots in an opened scene returns one synthetic range covering that scene when the scene span has at least 3 frames. Fixture ingest processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
+In fixture mode (`HOOP_UI_FIXTURE=1`), the camera-cut scan returns one whole-source scene when the clip has at least 3 frames (otherwise `scenes` is empty). Find shots in an opened scene returns one synthetic range covering that scene when the scene span has at least 3 frames, plus synthetic scene-local pose for the `Shooter skeleton` box. Fixture ingest processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
 
 ## Resume
 
