@@ -9,6 +9,8 @@ import {
   LibraryListSchema,
   LibraryProposeJobSchema,
   LibraryProposeResultSchema,
+  LibrarySceneCutsJobSchema,
+  LibrarySceneCutsResultSchema,
   LibraryPlayerDetailSchema,
   PosePayloadSchema,
   ShotDetailSchema,
@@ -217,6 +219,50 @@ describe("LibraryProposeJobSchema", () => {
     const result = LibraryProposeJobSchema.safeParse({
       ...FIXTURE_PROPOSE_JOB,
       result: { frame_count: 8, fps: 30 },
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+const FIXTURE_SCENE_CUTS_JOB = {
+  job_id: "scene-cuts-fixture",
+  status: "succeeded",
+  stage: "done",
+  error: null,
+  result: {
+    frame_count: 120,
+    fps: 30,
+    scenes: [
+      { start_frame: 0, end_frame: 39 },
+      { start_frame: 40, end_frame: 119 },
+    ],
+  },
+};
+
+describe("LibrarySceneCutsJobSchema", () => {
+  it("accepts a fixture-like succeeded scene-cut job", () => {
+    expect(LibrarySceneCutsJobSchema.safeParse(FIXTURE_SCENE_CUTS_JOB).success).toBe(
+      true,
+    );
+    expect(
+      LibrarySceneCutsResultSchema.safeParse(FIXTURE_SCENE_CUTS_JOB.result).success,
+    ).toBe(true);
+  });
+
+  it("accepts a queued scene-cut job without a result", () => {
+    const result = LibrarySceneCutsJobSchema.safeParse({
+      ...FIXTURE_SCENE_CUTS_JOB,
+      status: "queued",
+      stage: "upload",
+      result: null,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects a scene-cut result missing scenes", () => {
+    const result = LibrarySceneCutsJobSchema.safeParse({
+      ...FIXTURE_SCENE_CUTS_JOB,
+      result: { frame_count: 120, fps: 30 },
     });
     expect(result.success).toBe(false);
   });

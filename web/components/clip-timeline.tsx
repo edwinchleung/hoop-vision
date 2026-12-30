@@ -4,14 +4,18 @@ import { useRef } from "react";
 
 import { clampRange, type FrameRange } from "@/lib/clip-ranges";
 import { cn } from "@/lib/cn";
+import type { SceneSpan } from "@/lib/library-scenes";
 
 type TimelineRange = FrameRange & { id: number };
 
 type ClipTimelineProps = {
   frameCount: number;
+  scenes?: readonly SceneSpan[];
+  selectedSceneIndex?: number | null;
   ranges: readonly TimelineRange[];
   selectedRangeId: number | null;
   disabled?: boolean;
+  onSelectScene?: (index: number) => void;
   onSelectRange: (id: number) => void;
   onRangeChange: (id: number, next: FrameRange) => void;
 };
@@ -31,9 +35,12 @@ function frameFromClientX(
 /** Range bars with touch-sized in/out handles for the selected clip. */
 export function ClipTimeline({
   frameCount,
+  scenes = [],
+  selectedSceneIndex = null,
   ranges,
   selectedRangeId,
   disabled = false,
+  onSelectScene,
   onSelectRange,
   onRangeChange,
 }: ClipTimelineProps) {
@@ -78,12 +85,43 @@ export function ClipTimeline({
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-medium text-ink">Clip ranges</p>
+      <p className="text-sm font-medium text-ink">Timeline</p>
       <div
         ref={trackRef}
         className="relative h-12 touch-none rounded-lg border border-line bg-canvas"
         aria-label="Clip timeline"
       >
+        {scenes.map((scene, index) => {
+          const left = (scene.startFrame / last) * 100;
+          const width =
+            ((scene.endFrame - scene.startFrame) / last) * 100;
+          const selected = index === selectedSceneIndex;
+          return (
+            <div
+              key={`scene-${scene.startFrame}-${scene.endFrame}`}
+              className={cn(
+                "absolute top-0 bottom-0 rounded-md border",
+                selected
+                  ? "border-ink/40 bg-ink/10"
+                  : "border-transparent bg-ink/5",
+              )}
+              style={{ left: `${left}%`, width: `${Math.max(width, 0.5)}%` }}
+            >
+              {onSelectScene ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={selected}
+                  aria-label={`Scene ${index + 1}, frames ${scene.startFrame} to ${scene.endFrame}`}
+                  onClick={() => {
+                    onSelectScene(index);
+                  }}
+                  className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                />
+              ) : null}
+            </div>
+          );
+        })}
         {ranges.map((range) => {
           const left = (range.startFrame / last) * 100;
           const width = ((range.endFrame - range.startFrame) / last) * 100;

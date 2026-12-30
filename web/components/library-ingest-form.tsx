@@ -28,10 +28,17 @@ import { cn } from "@/lib/cn";
 import {
   LibraryIngestJobSchema,
   LibraryProposeJobSchema,
+  LibrarySceneCutsJobSchema,
   type LibraryIngestJob,
   type LibraryIngestResult,
   type LibraryProposeJob,
+  type LibrarySceneCutsJob,
 } from "@/lib/contracts";
+import {
+  clipBelongsToScene,
+  mergeSceneProposeRanges,
+  type SceneSpan,
+} from "@/lib/library-scenes";
 import { resolvePlayerId } from "@/lib/player-id";
 import { fetchClipTiming } from "@/lib/preview";
 
@@ -80,7 +87,11 @@ type HighlightSource = {
   file: File;
   objectUrl: string;
   timing: TimingState;
-  sourceClick: SourceClick | null;
+  sceneCutsJobId: string | null;
+  appliedSceneCutsJobId: string | null;
+  scenes: SceneSpan[];
+  selectedSceneIndex: number | null;
+  sceneClick: SourceClick | null;
   ranges: EditableClipRange[];
   selectedRangeId: number | null;
   frameIndex: number;
@@ -148,11 +159,23 @@ async function readJobId(response: Response, fallback: string): Promise<string> 
   return body.job_id;
 }
 
+async function startSceneCuts(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch("/api/library/scene-cuts", {
+    method: "POST",
+    body: form,
+  });
+  return readJobId(response, "Camera-cut scan failed");
+}
+
 async function startPropose(input: {
   file: File;
   sourceType: SourceType;
   shootingSide: ShootingSide;
   click: SourceClick;
+  sceneStart: number;
+  sceneEnd: number;
   jerseyNumber: string;
   teamColor: string;
 }): Promise<string> {
@@ -163,6 +186,8 @@ async function startPropose(input: {
   form.append("click_x", String(input.click.x));
   form.append("click_y", String(input.click.y));
   form.append("click_frame", String(input.click.frame));
+  form.append("scene_start", String(input.sceneStart));
+  form.append("scene_end", String(input.sceneEnd));
   const jersey = input.jerseyNumber.trim();
   if (jersey !== "") {
     form.append("jersey_number", jersey);
@@ -217,6 +242,23 @@ async function fetchIngestJob(jobId: string): Promise<LibraryIngestJob> {
   const parsed = LibraryIngestJobSchema.safeParse(await response.json());
   if (!parsed.success) {
     throw new Error("Unexpected ingest job payload from API");
+  }
+  return parsed.data;
+}
+
+async function fetchSceneCutsJob(jobId: string): Promise<LibrarySceneCutsJob> {
+  const response = await fetch(`/api/library/scene-cuts/${jobId}`, {
+    cache: "no-store",
+  });
+  if (response.status === 404) {
+    throw new MissingJobError("Camera-cut job is no longer available.");
+  }
+  if (!response.ok) {
+    throw new Error("Failed to load camera-cut job status");
+  }
+  const parsed = LibrarySceneCutsJobSchema.safeParse(await response.json());
+  if (!parsed.success) {
+    throw new Error("Unexpected camera-cut job payload from API");
   }
   return parsed.data;
 }
@@ -291,6 +333,7 @@ export function LibraryIngestForm() {
   const [emptyFind, setEmptyFind] = useState(false);
   const [ingestJobId, setIngestJobId] = useState<string | null>(null);
   const [proposeJobId, setProposeJobId] = useState<string | null>(null);
+  const [sceneCutsStartError, setSceneCutsStartError] = useState<string | null>(null);
   const [clearedIngestJobId, setClearedIngestJobId] = useState<string | null>(null);
   const [appliedProposeJobId, setAppliedProposeJobId] = useState<string | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -349,6 +392,28 @@ export function LibraryIngestForm() {
     },
   });
 
+  const activeSceneCutsJobId =
+    sources.find((source) => source.id === activeId)?.sceneCutsJobId ??
+    sources[0]?.sceneCutsJobId ??
+    null;
+
+  const sceneCutsJobQuery = useQuery({
+    queryKey: ["library-scene-cuts-job", activeSceneCutsJobId],
+    queryFn: () => fetchSceneCutsJob(activeSceneCutsJobId!),
+    enabled: activeSceneCutsJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (
+        status === "succeeded" ||
+        status === "failed" ||
+        query.state.error instanceof MissingJobError
+      ) {
+        return false;
+      }
+      return 800;
+    },
+  });
+
   const activeIngest = ingestJobQuery.data;
   const ingestMissing = ingestJobQuery.error instanceof MissingJobError;
   const ingestActive =
@@ -369,6 +434,17 @@ export function LibraryIngestForm() {
       activePropose.status === "queued" ||
       activePropose.status === "running");
 
+  const activeSceneCuts = sceneCutsJobQuery.data;
+  const sceneCutsMissing = sceneCutsJobQuery.error instanceof MissingJobError;
+  const sceneCutsActive =
+    activeSceneCutsJobId !== null &&
+    !sceneCutsMissing &&
+    (activeSceneCuts === undefined ||
+      activeSceneCuts.status === "queued" ||
+      activeSceneCuts.status === "running");
+
+  const activeSource = sources.find((source) => source.id === activeId) ?? sources[0];
+
   if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
     setClearedIngestJobId(ingestJobId);
     if (ingestKeptSource(result)) {
@@ -382,33 +458,67 @@ export function LibraryIngestForm() {
   }
 
   if (
+    activeSceneCuts?.status === "succeeded" &&
+    activeSceneCuts.result &&
+    activeSceneCutsJobId !== null &&
+    activeSource
+  ) {
+    const sourceNeedsApply =
+      activeSource.sceneCutsJobId === activeSceneCutsJobId &&
+      activeSource.appliedSceneCutsJobId !== activeSceneCutsJobId;
+    if (sourceNeedsApply) {
+      const scenes = activeSceneCuts.result.scenes.map((scene) => ({
+        startFrame: scene.start_frame,
+        endFrame: scene.end_frame,
+      }));
+      const first = scenes[0] ?? null;
+      setSources((current) =>
+        current.map((source) => {
+          if (source.id !== activeSource.id) {
+            return source;
+          }
+          return {
+            ...source,
+            appliedSceneCutsJobId: activeSceneCutsJobId,
+            scenes,
+            selectedSceneIndex: first ? 0 : null,
+            sceneClick: null,
+            frameIndex: first ? first.startFrame : source.frameIndex,
+          };
+        }),
+      );
+    }
+  }
+
+  if (
     activePropose?.status === "succeeded" &&
     activePropose.result &&
     proposeJobId !== null &&
-    proposeJobId !== appliedProposeJobId
+    proposeJobId !== appliedProposeJobId &&
+    activeSource &&
+    activeSource.selectedSceneIndex !== null
   ) {
     setAppliedProposeJobId(proposeJobId);
     const proposed = activePropose.result.ranges;
+    const scene = activeSource.scenes[activeSource.selectedSceneIndex];
     setEmptyFind(proposed.length === 0);
     setSources((current) =>
       current.map((source) => {
-        if (source.id !== activeId) {
+        if (source.id !== activeId || !scene) {
           return source;
         }
-        const ranges = proposed.map((range, index) => ({
-          id: index + 1,
-          startFrame: range.start_frame,
-          endFrame: range.end_frame,
-          click: null,
-          jerseyNumber: "",
-          teamColor: "",
-        }));
+        const ranges = mergeSceneProposeRanges(source.ranges, proposed, scene);
         const selected = ranges[0] ?? null;
+        const firstInScene =
+          ranges.find((range) => clipBelongsToScene(range.startFrame, scene)) ??
+          null;
         return {
           ...source,
           ranges,
-          selectedRangeId: selected?.id ?? null,
-          frameIndex: selected ? selected.startFrame : source.frameIndex,
+          selectedRangeId: firstInScene?.id ?? selected?.id ?? null,
+          frameIndex: firstInScene
+            ? firstInScene.startFrame
+            : source.frameIndex,
         };
       }),
     );
@@ -438,7 +548,6 @@ export function LibraryIngestForm() {
     };
   }, []);
 
-  const activeSource = sources.find((source) => source.id === activeId) ?? sources[0];
   const selectedRange =
     activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??
     null;
@@ -446,9 +555,14 @@ export function LibraryIngestForm() {
     ingestMutation.isPending ||
     proposeMutation.isPending ||
     ingestActive ||
-    proposeActive;
+    proposeActive ||
+    sceneCutsActive;
   const errorMessage =
-    formError ?? ingestMutation.error?.message ?? proposeMutation.error?.message ?? null;
+    formError ??
+    ingestMutation.error?.message ??
+    proposeMutation.error?.message ??
+    sceneCutsStartError ??
+    null;
   const derivedPlayerId = resolvePlayerId(
     player.player_name,
     libraryQuery.data?.players ?? [],
@@ -456,7 +570,7 @@ export function LibraryIngestForm() {
   const timingReady = activeSource?.timing.status === "ready";
   const displayedClick = selectedRange
     ? selectedRange.click
-    : (activeSource?.sourceClick ?? null);
+    : (activeSource?.sceneClick ?? null);
 
   const updateSource = (id: number, patch: Partial<HighlightSource>) => {
     setSources((current) =>
@@ -481,6 +595,22 @@ export function LibraryIngestForm() {
               : source,
           ),
         );
+        setSceneCutsStartError(null);
+        void startSceneCuts(file)
+          .then((jobId) => {
+            setSources((current) =>
+              current.map((source) =>
+                source.id === sourceId
+                  ? { ...source, sceneCutsJobId: jobId }
+                  : source,
+              ),
+            );
+          })
+          .catch((error: unknown) => {
+            const message =
+              error instanceof Error ? error.message : "Camera-cut scan failed";
+            setSceneCutsStartError(message);
+          });
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : "Preview failed";
@@ -511,7 +641,11 @@ export function LibraryIngestForm() {
       file,
       objectUrl: URL.createObjectURL(file),
       timing: { status: "loading" } as TimingState,
-      sourceClick: null,
+      sceneCutsJobId: null,
+      appliedSceneCutsJobId: null,
+      scenes: [],
+      selectedSceneIndex: null,
+      sceneClick: null,
       ranges: [],
       selectedRangeId: null,
       frameIndex: 0,
@@ -553,30 +687,60 @@ export function LibraryIngestForm() {
     });
   };
 
+  const selectScene = (sceneIndex: number) => {
+    if (!activeSource) {
+      return;
+    }
+    const scene = activeSource.scenes[sceneIndex];
+    if (!scene) {
+      return;
+    }
+    updateSource(activeSource.id, {
+      selectedSceneIndex: sceneIndex,
+      sceneClick: null,
+      frameIndex: scene.startFrame,
+      selectedRangeId: null,
+    });
+    setEmptyFind(false);
+  };
+
   const handleVideoClick = (point: NaturalPoint, frame: number) => {
     if (!activeSource) {
       return;
     }
     const click = { ...point, frame };
-    if (activeSource.ranges.length === 0 || activeSource.selectedRangeId === null) {
-      updateSource(activeSource.id, { sourceClick: click, frameIndex: frame });
+    if (activeSource.selectedRangeId !== null) {
+      const selected = activeSource.ranges.find(
+        (range) => range.id === activeSource.selectedRangeId,
+      );
+      if (!selected || !frameInRange(frame, selected)) {
+        setFormError("Click the shooter on a frame inside the selected clip.");
+        updateSource(activeSource.id, { frameIndex: frame });
+        return;
+      }
+      setFormError(null);
+      updateSource(activeSource.id, {
+        frameIndex: frame,
+        ranges: activeSource.ranges.map((range) =>
+          range.id === activeSource.selectedRangeId ? { ...range, click } : range,
+        ),
+      });
       return;
     }
-    const selected = activeSource.ranges.find(
-      (range) => range.id === activeSource.selectedRangeId,
-    );
-    if (!selected || !frameInRange(frame, selected)) {
-      setFormError("Click the shooter on a frame inside the selected clip.");
+    const sceneIndex = activeSource.selectedSceneIndex;
+    const scene =
+      sceneIndex !== null ? (activeSource.scenes[sceneIndex] ?? null) : null;
+    if (!scene) {
+      updateSource(activeSource.id, { frameIndex: frame });
+      return;
+    }
+    if (!frameInRange(frame, scene)) {
+      setFormError("Click the shooter on a frame inside the selected scene.");
       updateSource(activeSource.id, { frameIndex: frame });
       return;
     }
     setFormError(null);
-    updateSource(activeSource.id, {
-      frameIndex: frame,
-      ranges: activeSource.ranges.map((range) =>
-        range.id === activeSource.selectedRangeId ? { ...range, click } : range,
-      ),
-    });
+    updateSource(activeSource.id, { sceneClick: click, frameIndex: frame });
   };
 
   const findShots = () => {
@@ -589,8 +753,17 @@ export function LibraryIngestForm() {
       setFormError("Wait for clip timing before finding shots.");
       return;
     }
-    if (!activeSource.sourceClick) {
-      setFormError("Click the shooter before finding shots.");
+    if (activeSource.selectedSceneIndex === null) {
+      setFormError("Open a scene before finding shots.");
+      return;
+    }
+    const scene = activeSource.scenes[activeSource.selectedSceneIndex];
+    if (!scene) {
+      setFormError("Open a scene before finding shots.");
+      return;
+    }
+    if (!activeSource.sceneClick) {
+      setFormError("Click the shooter in the selected scene before finding shots.");
       return;
     }
     setProposeJobId(null);
@@ -602,7 +775,9 @@ export function LibraryIngestForm() {
       file: activeSource.file,
       sourceType,
       shootingSide,
-      click: activeSource.sourceClick,
+      click: activeSource.sceneClick,
+      sceneStart: scene.startFrame,
+      sceneEnd: scene.endFrame,
       jerseyNumber: selected?.jerseyNumber ?? "",
       teamColor: selected?.teamColor ?? "",
     });
@@ -689,8 +864,9 @@ export function LibraryIngestForm() {
             Add clips
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Upload a highlight, click the shooter, find shots, adjust ranges, then
-            ingest. Submit a separate batch for each player.
+            Upload a highlight, find camera cuts, open a scene, click the shooter,
+            then find shots in that scene. Adjust ranges and ingest when every clip
+            has a shooter click. Submit a separate batch for each player.
           </p>
         </div>
 
@@ -852,9 +1028,12 @@ export function LibraryIngestForm() {
                     />
                     <ClipTimeline
                       frameCount={activeSource.timing.frameCount}
+                      scenes={activeSource.scenes}
+                      selectedSceneIndex={activeSource.selectedSceneIndex}
                       ranges={activeSource.ranges}
                       selectedRangeId={activeSource.selectedRangeId}
                       disabled={busy}
+                      onSelectScene={selectScene}
                       onSelectRange={selectRange}
                       onRangeChange={(id, next) => {
                         setSources((current) =>
@@ -883,18 +1062,24 @@ export function LibraryIngestForm() {
                       }}
                     />
                     <p className="text-sm text-muted">
-                      {activeSource.ranges.length === 0
-                        ? activeSource.sourceClick
-                          ? "Shooter click saved. Find shots or add a clip."
-                          : "Click the shooter, then find shots."
-                        : selectedRange?.click
+                      {selectedRange
+                        ? selectedRange.click
                           ? "Clip lock saved. Adjust the range or ingest."
-                          : "Click the shooter on a frame inside the selected clip."}
+                          : "Click the shooter on a frame inside the selected clip."
+                        : activeSource.selectedSceneIndex === null
+                          ? "Wait for camera cuts, then open a scene."
+                          : activeSource.sceneClick
+                            ? "Shooter click saved for this scene. Find shots or add a clip."
+                            : "Click the shooter inside the selected scene, then find shots."}
                     </p>
                     <Button
                       variant="secondary"
                       className="w-full sm:w-auto"
-                      disabled={busy || !activeSource.sourceClick}
+                      disabled={
+                        busy ||
+                        activeSource.selectedSceneIndex === null ||
+                        !activeSource.sceneClick
+                      }
                       onClick={findShots}
                     >
                       {proposeMutation.isPending || proposeActive
@@ -903,6 +1088,45 @@ export function LibraryIngestForm() {
                     </Button>
                   </div>
                   <div className="space-y-4">
+                    {activeSource.scenes.length > 0 ? (
+                      <section aria-labelledby="scenes-heading" className="space-y-2">
+                        <h3
+                          id="scenes-heading"
+                          className="text-sm font-medium text-ink"
+                        >
+                          Camera-cut scenes
+                        </h3>
+                        <ul className="divide-y divide-line rounded-lg border border-line">
+                          {activeSource.scenes.map((scene, index) => {
+                            const selected =
+                              index === activeSource.selectedSceneIndex;
+                            return (
+                              <li key={`${scene.startFrame}-${scene.endFrame}`}>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    selectScene(index);
+                                  }}
+                                  className={cn(
+                                    "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                                    selected
+                                      ? "bg-accent/10 font-medium text-ink"
+                                      : "text-ink hover:bg-canvas",
+                                  )}
+                                >
+                                  <span>Scene {index + 1}</span>
+                                  <span className="font-mono text-xs text-muted">
+                                    {scene.startFrame}–{scene.endFrame}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ) : null}
                     {emptyFind ? (
                       <StatusBanner tone="warning">
                         No shot attempts were found. Add a clip to mark a range by
@@ -985,6 +1209,38 @@ export function LibraryIngestForm() {
                 : "Ingest clips"}
           </Button>
         </form>
+
+        {sceneCutsActive ? (
+          <StatusBanner tone="info">
+            {activeSceneCuts?.status === "running"
+              ? `Finding camera cuts — ${activeSceneCuts.stage}`
+              : "Camera-cut scan queued…"}
+          </StatusBanner>
+        ) : null}
+        {sceneCutsActive && sceneCutsJobQuery.isError ? (
+          <StatusBanner tone="warning">
+            {sceneCutsJobQuery.error.message}. Retrying…
+          </StatusBanner>
+        ) : null}
+        {sceneCutsMissing ? (
+          <StatusBanner tone="danger">{sceneCutsJobQuery.error?.message}</StatusBanner>
+        ) : null}
+        {activeSceneCuts?.status === "failed" ? (
+          <StatusBanner tone="danger">
+            Camera-cut scan failed: {activeSceneCuts.error ?? "unknown error"}
+          </StatusBanner>
+        ) : null}
+        {timingReady &&
+        activeSource &&
+        activeSource.timing.status === "ready" &&
+        !sceneCutsActive &&
+        activeSource.scenes.length === 0 &&
+        activeSource.sceneCutsJobId === null &&
+        sceneCutsStartError === null ? (
+          <StatusBanner tone="danger">
+            Camera-cut scan did not start. Re-add the highlight or try again later.
+          </StatusBanner>
+        ) : null}
 
         {proposeActive ? (
           <StatusBanner tone="info">
