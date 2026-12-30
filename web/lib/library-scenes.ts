@@ -41,5 +41,5 @@ export function mergeSceneProposeRanges(
     jerseyNumber: "",
     teamColor: "",
   }));
-  return [...kept, ...added];
+  return [...kept, ...added].sort((a, b) => a.startFrame - b.startFrame);
 }

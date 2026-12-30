@@ -643,6 +643,9 @@ export function LibraryIngestForm() {
     if (activeSource.sceneCutsJobId !== null) {
       return;
     }
+    if (sceneCutsStartError !== null) {
+      return;
+    }
     if (workSlotBusy) {
       return;
     }
@@ -685,6 +688,7 @@ export function LibraryIngestForm() {
     activeSource?.file,
     workSlotBusy,
     sceneCutsStartInflight,
+    sceneCutsStartError,
   ]);
 
   const selectedRange =

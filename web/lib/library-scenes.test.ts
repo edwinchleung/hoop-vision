@@ -74,7 +74,7 @@ describe("mergeSceneProposeRanges", () => {
       sceneA,
     );
     expect(mergedForJobSceneA.map((range) => range.startFrame)).toEqual([
-      120, 10,
+      10, 120,
     ]);
 
     const mergedIfWrongSceneSelected = mergeSceneProposeRanges(
