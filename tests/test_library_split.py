@@ -819,22 +819,24 @@ def test_propose_shot_ranges_loads_models_once_across_two_jobs(
         scores = np.full((len(decoded), JOINT_COUNT), 0.91, dtype=np.float64)
         return joints, scores
 
-    propose_mod._cached_detector = None
-    propose_mod._cached_pose_model = None
-    monkeypatch.setattr(propose_mod, "load_basketball_detector", counting_detector)
-    monkeypatch.setattr(propose_mod, "load_rtmw3d", counting_pose)
-    monkeypatch.setattr(propose_mod, "lock_clip", fake_lock)
-    monkeypatch.setattr(propose_mod, "_pose_scene_joints", fake_pose_joints)
+    propose_mod.reset_find_shots_model_cache()
+    try:
+        monkeypatch.setattr(propose_mod, "load_basketball_detector", counting_detector)
+        monkeypatch.setattr(propose_mod, "load_rtmw3d", counting_pose)
+        monkeypatch.setattr(propose_mod, "lock_clip", fake_lock)
+        monkeypatch.setattr(propose_mod, "_pose_scene_joints", fake_pose_joints)
 
-    for _ in range(2):
-        propose_shot_ranges(
-            source,
-            source_type="phone",
-            shooting_side="right",
-            click_xy=(8.0, 8.0),
-            click_frame=4,
-            scene_start=0,
-            scene_end=19,
-        )
+        for _ in range(2):
+            propose_shot_ranges(
+                source,
+                source_type="phone",
+                shooting_side="right",
+                click_xy=(8.0, 8.0),
+                click_frame=4,
+                scene_start=0,
+                scene_end=19,
+            )
 
-    assert loads == {"detector": 1, "pose": 1}
+        assert loads == {"detector": 1, "pose": 1}
+    finally:
+        propose_mod.reset_find_shots_model_cache()

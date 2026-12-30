@@ -38,6 +38,13 @@ _cached_detector: BasketballDetector | None = None
 _cached_pose_model: object | None = None
 
 
+def reset_find_shots_model_cache() -> None:
+    """Clear cached Find shots detector and pose model."""
+    global _cached_detector, _cached_pose_model
+    _cached_detector = None
+    _cached_pose_model = None
+
+
 def scan_scene_ranges(video_path: Path) -> dict[str, object]:
     """Return fps, frame count, and inclusive camera-cut scene spans."""
     if fixture_mode():
