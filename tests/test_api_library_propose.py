@@ -22,6 +22,8 @@ _FORM = {
     "click_x": "12",
     "click_y": "20",
     "click_frame": "2",
+    "scene_start": "0",
+    "scene_end": "7",
 }
 
 
@@ -164,3 +166,61 @@ def test_propose_routes_precede_player_route(client: TestClient) -> None:
 def test_unknown_propose_job_returns_404(client: TestClient) -> None:
     """An unknown propose job id is not found."""
     assert client.get("/library/propose-clips/missing").status_code == 404
+
+
+def _post_scene_cuts(client: TestClient, video: bytes, filename: str = "highlight.mp4") -> Response:
+    return client.post(
+        "/library/scene-cuts",
+        files={"file": (filename, video, "video/mp4")},
+    )
+
+
+def test_fixture_scene_cuts_returns_whole_source_scene(client: TestClient, tmp_path: Path) -> None:
+    video = _tiny_mp4_bytes(tmp_path, frame_count=8)
+    response = _post_scene_cuts(client, video)
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    finished = _poll(client, f"/library/scene-cuts/{job_id}")
+    assert finished["status"] == "succeeded"
+    result = finished["result"]
+    assert result["frame_count"] == 8
+    assert result["scenes"] == [{"start_frame": 0, "end_frame": 7}]
+
+
+def test_click_outside_scene_returns_400(client: TestClient, tmp_path: Path) -> None:
+    video = _tiny_mp4_bytes(tmp_path, frame_count=8)
+    response = _post_propose(client, video, click_frame="2", scene_start="4", scene_end="7")
+    assert response.status_code == 400
+
+
+def test_scene_cuts_conflicts_with_running_upload(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held, started, release = _held(process_upload)
+    monkeypatch.setattr("hoop_vision.api.jobs.process_upload", held)
+    upload = client.post("/uploads", files={"file": ("creator.mp4", b"fixture", "video/mp4")})
+    assert upload.status_code == 202
+    assert started.wait(timeout=5.0)
+    video = _tiny_mp4_bytes(tmp_path)
+    assert _post_scene_cuts(client, video).status_code == 409
+    release.set()
+    deadline = time.monotonic() + 30.0
+    while time.monotonic() < deadline:
+        body = client.get(f"/uploads/{upload.json()['job_id']}").json()
+        if body["status"] in {"succeeded", "failed"}:
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("upload did not finish")
+
+
+def test_scene_cuts_routes_precede_player_route(client: TestClient) -> None:
+    paths = [getattr(route, "path", "") for route in client.app.routes]
+    player_index = paths.index("/library/{player_id}")
+    assert paths.index("/library/scene-cuts") < player_index
+    assert paths.index("/library/scene-cuts/{job_id}") < player_index
+    assert client.get("/library/scene-cuts").status_code == 405
+
+
+def test_unknown_scene_cuts_job_returns_404(client: TestClient) -> None:
+    assert client.get("/library/scene-cuts/missing").status_code == 404

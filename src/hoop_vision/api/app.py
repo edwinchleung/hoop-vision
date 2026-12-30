@@ -299,6 +299,37 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"fps": fps, "frame_count": frame_count}
 
+    @app.post("/library/scene-cuts", status_code=202)
+    async def create_library_scene_cuts(
+        file: Annotated[UploadFile, File()],
+    ) -> dict[str, object]:
+        """Queue a single-flight camera-cut scene scan for a Library highlight."""
+        body = await file.read()
+        filename = file.filename or ""
+        if not filename.lower().endswith(".mp4"):
+            raise HTTPException(status_code=400, detail="clip must be an .mp4 file")
+        try:
+            inspect_library_timing(body, filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        job = jobs.try_start_library_scene_cuts(video_bytes=body, filename=filename)
+        if job is None:
+            raise HTTPException(status_code=409, detail="another job is already in progress")
+        return {"job_id": job.job_id, "status": "queued"}
+
+    @app.get("/library/scene-cuts")
+    def get_library_scene_cuts_collection() -> dict[str, object]:
+        """Reject GET on the scene-cuts collection so it is not treated as a player id."""
+        raise HTTPException(status_code=405, detail="method not allowed")
+
+    @app.get("/library/scene-cuts/{job_id}")
+    def get_library_scene_cuts(job_id: str) -> dict[str, object]:
+        """Return scene-cut scan job status and result payload."""
+        job = jobs.get_library_scene_cuts_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return jobs.job_snapshot(job)
+
     @app.post("/library/propose-clips", status_code=202)
     async def create_library_propose(
         file: Annotated[UploadFile, File()],
@@ -307,6 +338,8 @@ def create_app() -> FastAPI:
         click_x: Annotated[float | None, Form()] = None,
         click_y: Annotated[float | None, Form()] = None,
         click_frame: Annotated[int | None, Form()] = None,
+        scene_start: Annotated[int | None, Form()] = None,
+        scene_end: Annotated[int | None, Form()] = None,
         jersey_number: Annotated[int | None, Form()] = None,
         team_color: Annotated[str | None, Form()] = None,
     ) -> dict[str, object]:
@@ -324,9 +357,11 @@ def create_app() -> FastAPI:
             if click_xy is None:
                 raise LockCueError("click is required")
             frame_index = parse_click_frame(click_frame)
+            if scene_start is None or scene_end is None:
+                raise ValueError("scene_start and scene_end are required")
             jersey = parse_jersey_number(jersey_number)
             team = parse_team_color(team_color)
-            inspect_propose_video(body, filename, frame_index)
+            inspect_propose_video(body, filename, frame_index, scene_start, scene_end)
         except (LockCueError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         job = jobs.try_start_library_propose(
@@ -337,6 +372,8 @@ def create_app() -> FastAPI:
                 shooting_side=shooting_side,
                 click_xy=click_xy,
                 click_frame=frame_index,
+                scene_start=scene_start,
+                scene_end=scene_end,
                 jersey_number=jersey,
                 team_color=team,
             )

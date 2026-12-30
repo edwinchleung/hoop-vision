@@ -32,6 +32,23 @@ LockScene = Callable[..., object]
 PoseScene = Callable[..., np.ndarray]
 
 
+def scan_scene_ranges(video_path: Path) -> dict[str, object]:
+    """Return fps, frame count, and inclusive camera-cut scene spans."""
+    frame_count, fps = probe_video(video_path, max_seconds=MAX_SOURCE_SECONDS)
+    if fixture_mode():
+        scenes: list[dict[str, int]] = []
+        if frame_count >= 3:
+            scenes = [{"start_frame": 0, "end_frame": frame_count - 1}]
+        return {"frame_count": frame_count, "fps": float(fps), "scenes": scenes}
+
+    frames, _stream_fps = iter_video_frames(video_path)
+    with closing(frames):
+        cuts = scene_cut_frames(frames)
+    spans = scene_ranges(frame_count, cuts)
+    scene_list = [{"start_frame": start, "end_frame": end} for start, end in spans]
+    return {"frame_count": frame_count, "fps": float(fps), "scenes": scene_list}
+
+
 def propose_shot_ranges(
     video_path: Path,
     *,
@@ -39,6 +56,8 @@ def propose_shot_ranges(
     shooting_side: str,
     click_xy: tuple[float, float],
     click_frame: int,
+    scene_start: int,
+    scene_end: int,
     jersey_number: int | None = None,
     team_color: str | None = None,
     lock_scene: LockScene | None = None,
@@ -46,60 +65,59 @@ def propose_shot_ranges(
 ) -> dict[str, object]:
     """Return source fps, frame count, and proposed inclusive attempt ranges."""
     frame_count, fps = probe_video(video_path, max_seconds=MAX_SOURCE_SECONDS)
+    if scene_start < 0 or scene_end >= frame_count or scene_start > scene_end:
+        raise ValueError("scene bounds are empty or out of range")
+    remap_click_frame(click_frame, scene_start, scene_end)
+
     if fixture_mode():
         ranges: list[dict[str, int]] = []
-        if frame_count >= 3:
-            ranges = [{"start_frame": 0, "end_frame": frame_count - 1}]
+        if scene_end - scene_start + 1 >= 3:
+            ranges = [{"start_frame": scene_start, "end_frame": scene_end}]
         return {"frame_count": frame_count, "fps": float(fps), "ranges": ranges}
 
     detector = None if lock_scene is not None else load_basketball_detector()
     pose_model = None if pose_scene is not None else load_rtmw3d()
-    cut_frames, _cut_fps = iter_video_frames(video_path)
-    with closing(cut_frames):
-        cuts = scene_cut_frames(cut_frames)
-    size_frames, _size_fps = iter_video_frames(video_path)
-    with closing(size_frames):
-        first = next(size_frames)
+    size_probe = iter_video_frame_range(video_path, scene_start, scene_end)
+    with closing(size_probe):
+        first = next(size_probe)
         height, width = first.shape[:2]
+    local_click = remap_click_frame(click_frame, scene_start, scene_end)
+
+    def scene_frames() -> Iterator[np.ndarray]:
+        return iter_video_frame_range(video_path, scene_start, scene_end)
+
     proposed: list[dict[str, int]] = []
-    for start, end in scene_ranges(frame_count, cuts):
-        if click_frame < start or click_frame > end:
-            continue
-        local_click = remap_click_frame(click_frame, start, end)
-
-        def scene_frames(start: int = start, end: int = end) -> Iterator[np.ndarray]:
-            return iter_video_frame_range(video_path, start, end)
-
-        try:
-            crop_boxes = _lock_scene_crops(
-                scene_frames,
-                source_type,
-                width,
-                height,
-                click_xy=click_xy,
-                click_frame=local_click,
-                jersey_number=jersey_number,
-                team_color=team_color,
-                detector=detector,
-                lock_scene=lock_scene,
-            )
-            keypoints_2d = _pose_scene_joints(
-                scene_frames,
-                crop_boxes,
-                pose_model=pose_model,
-                pose_scene=pose_scene,
-            )
-        except (ValueError, FileNotFoundError, RuntimeError):
-            continue
-        windows = attempt_windows(
-            keypoints_2d,
-            shooting_side,
-            fps=fps,
-            scene_start=start,
-            scene_end=end,
+    try:
+        crop_boxes = _lock_scene_crops(
+            scene_frames,
+            source_type,
+            width,
+            height,
+            click_xy=click_xy,
+            click_frame=local_click,
+            jersey_number=jersey_number,
+            team_color=team_color,
+            detector=detector,
+            lock_scene=lock_scene,
         )
-        for window_start, window_end in windows:
-            proposed.append({"start_frame": window_start, "end_frame": window_end})
+        keypoints_2d = _pose_scene_joints(
+            scene_frames,
+            crop_boxes,
+            pose_model=pose_model,
+            pose_scene=pose_scene,
+        )
+    except (ValueError, FileNotFoundError, RuntimeError):
+        return {"frame_count": frame_count, "fps": float(fps), "ranges": []}
+
+    windows = attempt_windows(
+        keypoints_2d,
+        shooting_side,
+        fps=fps,
+        scene_start=scene_start,
+        scene_end=scene_end,
+    )
+    for window_start, window_end in windows:
+        proposed.append({"start_frame": window_start, "end_frame": window_end})
     proposed.sort(key=lambda item: item["start_frame"])
     return {"frame_count": frame_count, "fps": float(fps), "ranges": proposed}
 

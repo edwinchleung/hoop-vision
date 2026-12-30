@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from hoop_vision.ingest.phone import PersonBox
-from hoop_vision.library.propose import propose_shot_ranges
+from hoop_vision.library.propose import propose_shot_ranges, scan_scene_ranges
 from hoop_vision.library.split import (
     MAX_SOURCE_SECONDS,
     attempt_windows,
@@ -317,6 +317,13 @@ def _live_propose_video(tmp_path: Path, frame_count: int = 20) -> Path:
     return source
 
 
+def _two_scene_video(tmp_path: Path) -> Path:
+    source = tmp_path / "two_scene.mp4"
+    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
+    _write_mp4(source, frames)
+    return source
+
+
 def _scene_frames(frames: object) -> list[np.ndarray]:
     if callable(frames):
         frames = frames()
@@ -346,6 +353,8 @@ def test_propose_skips_scene_when_lock_raises_value_error(
         shooting_side="right",
         click_xy=(8.0, 8.0),
         click_frame=4,
+        scene_start=0,
+        scene_end=19,
         lock_scene=lock_fail,
         pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
             frame_count=len(_scene_frames(frames))
@@ -369,6 +378,8 @@ def test_propose_skips_scene_when_pose_raises_value_error(
         shooting_side="right",
         click_xy=(8.0, 8.0),
         click_frame=4,
+        scene_start=0,
+        scene_end=19,
         lock_scene=_lock_ok,
         pose_scene=pose_fail,
     )
@@ -392,6 +403,8 @@ def test_propose_does_not_swallow_attempt_windows_errors(
             shooting_side="right",
             click_xy=(8.0, 8.0),
             click_frame=4,
+            scene_start=0,
+            scene_end=19,
             lock_scene=_lock_ok,
             pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
                 frame_count=len(_scene_frames(frames))
@@ -414,6 +427,8 @@ def test_propose_shot_ranges_streams_without_loading_all_source_frames(
         shooting_side="right",
         click_xy=(8.0, 8.0),
         click_frame=4,
+        scene_start=0,
+        scene_end=19,
         lock_scene=_lock_ok,
         pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
             frame_count=len(_scene_frames(frames))
@@ -423,6 +438,72 @@ def test_propose_shot_ranges_streams_without_loading_all_source_frames(
     assert result["frame_count"] == 20
     assert result["fps"] == 30.0
     assert "ranges" in result
+
+
+def test_scan_scene_ranges_returns_two_scenes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _two_scene_video(tmp_path)
+    result = scan_scene_ranges(source)
+    assert result["frame_count"] == 8
+    assert result["fps"] == 30.0
+    assert result["scenes"] == [
+        {"start_frame": 0, "end_frame": 3},
+        {"start_frame": 4, "end_frame": 7},
+    ]
+
+
+def test_fixture_scan_scene_ranges_returns_whole_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    source = _live_propose_video(tmp_path, frame_count=8)
+    result = scan_scene_ranges(source)
+    assert result["scenes"] == [{"start_frame": 0, "end_frame": 7}]
+
+
+def test_propose_rejects_click_outside_scene(tmp_path: Path) -> None:
+    source = _live_propose_video(tmp_path)
+    with pytest.raises(ValueError, match="outside the cut range"):
+        propose_shot_ranges(
+            source,
+            source_type="phone",
+            shooting_side="right",
+            click_xy=(8.0, 8.0),
+            click_frame=10,
+            scene_start=0,
+            scene_end=3,
+        )
+
+
+def test_propose_only_locks_the_requested_scene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _two_scene_video(tmp_path)
+    seen_lengths: list[int] = []
+
+    def lock_second_scene(frames: object, *_args: object, **_kwargs: object) -> _LockResult:
+        decoded = _scene_frames(frames)
+        seen_lengths.append(len(decoded))
+        box = PersonBox(0.0, 0.0, 16.0, 16.0)
+        return _LockResult([box] * len(decoded))
+
+    propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=5,
+        scene_start=4,
+        scene_end=7,
+        lock_scene=lock_second_scene,
+        pose_scene=lambda frames, _boxes: np.zeros(
+            (len(_scene_frames(frames)), JOINT_COUNT, 2), dtype=np.float64
+        ),
+    )
+    assert seen_lengths == [4]
 
 
 def test_fixture_propose_streams_without_loading_all_source_frames(
@@ -440,8 +521,27 @@ def test_fixture_propose_streams_without_loading_all_source_frames(
         shooting_side="right",
         click_xy=(8.0, 8.0),
         click_frame=2,
+        scene_start=0,
+        scene_end=7,
     )
 
     assert result["frame_count"] == 8
     assert result["fps"] == 30.0
     assert result["ranges"] == [{"start_frame": 0, "end_frame": 7}]
+
+
+def test_fixture_propose_returns_selected_scene_as_one_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    source = _two_scene_video(tmp_path)
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=5,
+        scene_start=4,
+        scene_end=7,
+    )
+    assert result["ranges"] == [{"start_frame": 4, "end_frame": 7}]

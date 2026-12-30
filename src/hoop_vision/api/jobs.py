@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Literal
 
 from hoop_vision.api.library_ingest import run_library_ingest
-from hoop_vision.api.library_propose import LibraryProposeRequest, run_library_propose
+from hoop_vision.api.library_propose import (
+    LibraryProposeRequest,
+    run_library_propose,
+    run_library_scene_cuts,
+)
 from hoop_vision.api.payloads import upload_result_payload
 from hoop_vision.app.pipeline import process_upload
 from hoop_vision.library.upload import LibraryUploadRequest
@@ -18,6 +22,7 @@ JobStatus = Literal["queued", "running", "succeeded", "failed"]
 JobStage = Literal["upload", "lock", "pose", "match", "done"]
 LibraryIngestStage = Literal["upload", "ingest", "done"]
 LibraryProposeStage = Literal["upload", "propose", "done"]
+LibrarySceneCutsStage = Literal["upload", "cuts", "done"]
 
 
 @dataclass
@@ -43,6 +48,19 @@ class LibraryProposeJob:
 
 
 @dataclass
+class LibrarySceneCutsJob:
+    """Mutable in-memory library scene-cut scan job state."""
+
+    job_id: str
+    status: JobStatus = "queued"
+    stage: LibrarySceneCutsStage = "upload"
+    error: str | None = None
+    result: dict[str, object] | None = None
+    _bytes: bytes = field(repr=False, default=b"")
+    _filename: str = field(repr=False, default="clip.mp4")
+
+
+@dataclass
 class UploadJob:
     """Mutable in-memory upload job state."""
 
@@ -64,12 +82,13 @@ class UploadJob:
 
 
 class UploadJobManager:
-    """Runs one upload, library ingest, or propose-clips job at a time."""
+    """Runs one upload, library ingest, propose-clips, or scene-cuts job at a time."""
 
     def __init__(self) -> None:
         self._jobs: dict[str, UploadJob] = {}
         self._ingest_jobs: dict[str, LibraryIngestJob] = {}
         self._propose_jobs: dict[str, LibraryProposeJob] = {}
+        self._scene_cuts_jobs: dict[str, LibrarySceneCutsJob] = {}
         self._slot = threading.Lock()
         self._slot_held = False
         self._jobs_lock = threading.Lock()
@@ -152,8 +171,32 @@ class UploadJobManager:
         with self._jobs_lock:
             return self._propose_jobs.get(job_id)
 
+    def try_start_library_scene_cuts(
+        self, *, video_bytes: bytes, filename: str
+    ) -> LibrarySceneCutsJob | None:
+        """Queue a scene-cut scan job when the single-flight slot is free."""
+        if not self._slot.acquire(blocking=False):
+            return None
+        self._slot_held = True
+        job = LibrarySceneCutsJob(
+            job_id=str(uuid.uuid4()),
+            _bytes=video_bytes,
+            _filename=filename,
+        )
+        with self._jobs_lock:
+            self._scene_cuts_jobs[job.job_id] = job
+        worker = threading.Thread(target=self._run_library_scene_cuts, args=(job,), daemon=True)
+        worker.start()
+        return job
+
+    def get_library_scene_cuts_job(self, job_id: str) -> LibrarySceneCutsJob | None:
+        """Return a library scene-cuts job by id."""
+        with self._jobs_lock:
+            return self._scene_cuts_jobs.get(job_id)
+
     def job_snapshot(
-        self, job: UploadJob | LibraryIngestJob | LibraryProposeJob
+        self,
+        job: UploadJob | LibraryIngestJob | LibraryProposeJob | LibrarySceneCutsJob,
     ) -> dict[str, object]:
         """Return a JSON-ready view of job state."""
         return {
@@ -218,6 +261,20 @@ class UploadJobManager:
         job.stage = "propose"
         try:
             job.result = run_library_propose(request)
+            status: JobStatus = "succeeded"
+        except Exception as exc:
+            job.error = str(exc)
+            status = "failed"
+        finally:
+            self._release_slot()
+        job.stage = "done"
+        job.status = status
+
+    def _run_library_scene_cuts(self, job: LibrarySceneCutsJob) -> None:
+        job.status = "running"
+        job.stage = "cuts"
+        try:
+            job.result = run_library_scene_cuts(job._bytes, job._filename)
             status: JobStatus = "succeeded"
         except Exception as exc:
             job.error = str(exc)
