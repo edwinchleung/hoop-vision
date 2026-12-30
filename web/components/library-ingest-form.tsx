@@ -330,6 +330,8 @@ export function LibraryIngestForm() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const nextSourceId = useRef(0);
   const sceneCutsStartInflight = useRef<number | null>(null);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const [formError, setFormError] = useState<string | null>(null);
   const [emptyFind, setEmptyFind] = useState(false);
   const [ingestJobId, setIngestJobId] = useState<string | null>(null);
@@ -625,6 +627,10 @@ export function LibraryIngestForm() {
   }, []);
 
   useEffect(() => {
+    setSceneCutsStartError(null);
+  }, [activeId]);
+
+  useEffect(() => {
     if (!activeSource) {
       return;
     }
@@ -652,9 +658,14 @@ export function LibraryIngestForm() {
               : source,
           ),
         );
-        setSceneCutsStartError(null);
+        if (activeIdRef.current === sourceId) {
+          setSceneCutsStartError(null);
+        }
       })
       .catch((error: unknown) => {
+        if (activeIdRef.current !== sourceId) {
+          return;
+        }
         const message =
           error instanceof Error ? error.message : "Camera-cut scan failed";
         setSceneCutsStartError(message);
