@@ -1,10 +1,14 @@
 "use client";
 
 import {
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
@@ -25,6 +29,16 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import type { CatalogRow } from "@/lib/contracts";
 
+const catalogTableFeatures = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    text: sortFn_text,
+    datetime: sortFn_datetime,
+  },
+});
+
 function SortChevron({ dir }: { dir: false | "asc" | "desc" }) {
   return (
     <ChevronSortDown
@@ -41,7 +55,7 @@ function SortChevron({ dir }: { dir: false | "asc" | "desc" }) {
 export function CatalogDataTable({ rows }: { rows: CatalogRow[] }) {
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  const columns = useMemo<ColumnDef<CatalogRow>[]>(
+  const columns = useMemo<ColumnDef<typeof catalogTableFeatures, CatalogRow>[]>(
     () => [
       {
         accessorKey: "shot_id",
@@ -119,14 +133,13 @@ export function CatalogDataTable({ rows }: { rows: CatalogRow[] }) {
     [],
   );
 
-  const table = useReactTable({
+  const table = useTable({
+    features: catalogTableFeatures,
     data: rows,
     columns,
     getRowId: (row) => `${row.shot_id}:${row.run_id}`,
     state: { sorting },
     onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
   });
 
   const headers = table.getHeaderGroups()[0]?.headers ?? [];
@@ -170,7 +183,7 @@ export function CatalogDataTable({ rows }: { rows: CatalogRow[] }) {
         <TableBody>
           {table.getRowModel().rows.map((row) => (
             <TableRow key={row.id} id={row.id}>
-              {row.getVisibleCells().map((cell) => (
+              {row.getAllCells().map((cell) => (
                 <TableCell key={cell.id}>
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
