@@ -185,6 +185,14 @@ describe("LibraryIngestJobSchema", () => {
   });
 });
 
+const FIXTURE_PROPOSE_POSE = {
+  scene_start: 0,
+  keypoints_2d: Array.from({ length: 8 }, () =>
+    Array.from({ length: 17 }, (_, joint) => [joint * 4, joint * 3] as [number, number]),
+  ),
+  scores: Array.from({ length: 8 }, () => Array.from({ length: 17 }, () => 0.95)),
+};
+
 const FIXTURE_PROPOSE_JOB = {
   job_id: "propose-fixture",
   status: "succeeded",
@@ -194,6 +202,7 @@ const FIXTURE_PROPOSE_JOB = {
     frame_count: 8,
     fps: 30,
     ranges: [{ start_frame: 0, end_frame: 7 }],
+    ...FIXTURE_PROPOSE_POSE,
   },
 };
 
@@ -203,6 +212,28 @@ describe("LibraryProposeJobSchema", () => {
     expect(
       LibraryProposeResultSchema.safeParse(FIXTURE_PROPOSE_JOB.result).success,
     ).toBe(true);
+  });
+
+  it("accepts propose results with scene-local pose fields", () => {
+    const parsed = LibraryProposeResultSchema.safeParse(FIXTURE_PROPOSE_JOB.result);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) {
+      return;
+    }
+    expect(parsed.data.scene_start).toBe(0);
+    expect(parsed.data.keypoints_2d).toHaveLength(8);
+    expect(parsed.data.keypoints_2d[0]).toHaveLength(17);
+    expect(parsed.data.scores).toHaveLength(8);
+    expect(parsed.data.scores[0]).toHaveLength(17);
+
+    const job = LibraryProposeJobSchema.safeParse(FIXTURE_PROPOSE_JOB);
+    expect(job.success).toBe(true);
+    if (!job.success) {
+      return;
+    }
+    expect(job.data.result?.scene_start).toBe(0);
+    expect(job.data.result?.keypoints_2d).toHaveLength(8);
+    expect(job.data.result?.scores).toHaveLength(8);
   });
 
   it("accepts a queued propose job without a result", () => {
@@ -218,7 +249,7 @@ describe("LibraryProposeJobSchema", () => {
   it("rejects a propose result missing ranges", () => {
     const result = LibraryProposeJobSchema.safeParse({
       ...FIXTURE_PROPOSE_JOB,
-      result: { frame_count: 8, fps: 30 },
+      result: { frame_count: 8, fps: 30, ...FIXTURE_PROPOSE_POSE },
     });
     expect(result.success).toBe(false);
   });

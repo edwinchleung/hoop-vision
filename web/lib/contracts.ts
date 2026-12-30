@@ -218,6 +218,9 @@ export const LibraryProposeResultSchema = z.object({
   frame_count: z.number().int().positive(),
   fps: z.number().positive(),
   ranges: z.array(libraryProposeRangeSchema),
+  scene_start: z.number().int().nonnegative(),
+  keypoints_2d: poseFrameSchema,
+  scores: scoreFrameSchema,
 });
 
 export type LibraryProposeResult = z.infer<typeof LibraryProposeResultSchema>;

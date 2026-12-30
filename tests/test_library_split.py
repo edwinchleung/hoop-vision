@@ -417,6 +417,107 @@ def _lock_ok(frames: object, *_args: object, **_kwargs: object) -> _LockResult:
     return _LockResult([box] * len(decoded))
 
 
+def _jumpshot_pose(frames: object, _boxes: list[PersonBox]) -> tuple[np.ndarray, np.ndarray]:
+    joints = jumpshot_keypoints_2d(frame_count=len(_scene_frames(frames)))
+    scores = np.full((joints.shape[0], JOINT_COUNT), 0.91, dtype=np.float64)
+    return joints, scores
+
+
+def test_live_propose_returns_scene_local_keypoints_and_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _two_scene_video(tmp_path)
+    scene_start = MIN_SCENE_FRAMES
+    scene_end = MIN_SCENE_FRAMES * 2 - 1
+    scene_len = scene_end - scene_start + 1
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=scene_start + 5,
+        scene_start=scene_start,
+        scene_end=scene_end,
+        lock_scene=_lock_ok,
+        pose_scene=_jumpshot_pose,
+    )
+
+    expected = jumpshot_keypoints_2d(frame_count=scene_len)
+    assert result["scene_start"] == scene_start
+    keypoints = result["keypoints_2d"]
+    scores = result["scores"]
+    assert isinstance(keypoints, list)
+    assert isinstance(scores, list)
+    assert len(keypoints) == scene_len
+    assert len(keypoints[0]) == JOINT_COUNT
+    assert len(keypoints[0][0]) == 2
+    assert len(scores) == scene_len
+    assert len(scores[0]) == JOINT_COUNT
+    assert keypoints[4][RIGHT_WRIST] == [
+        float(expected[4, RIGHT_WRIST, 0]),
+        float(expected[4, RIGHT_WRIST, 1]),
+    ]
+    assert scores[0][0] == 0.91
+    assert "ranges" in result
+    assert result["frame_count"] == MIN_SCENE_FRAMES * 2
+
+
+def test_propose_pose_failure_returns_empty_pose_arrays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+
+    def pose_fail(_frames: object, _boxes: list[PersonBox]) -> tuple[np.ndarray, np.ndarray]:
+        raise ValueError("frames and crop_boxes must have the same length")
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=4,
+        scene_start=0,
+        scene_end=19,
+        lock_scene=_lock_ok,
+        pose_scene=pose_fail,
+    )
+    assert result["ranges"] == []
+    assert result["scene_start"] == 0
+    assert result["keypoints_2d"] == []
+    assert result["scores"] == []
+    assert result["frame_count"] == 20
+    assert result["fps"] == 30.0
+
+
+def test_propose_lock_failure_returns_empty_pose_arrays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+
+    def lock_fail(*_args: object, **_kwargs: object) -> _LockResult:
+        raise ValueError("click missed every person box")
+
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=4,
+        scene_start=0,
+        scene_end=19,
+        lock_scene=lock_fail,
+        pose_scene=_jumpshot_pose,
+    )
+    assert result["ranges"] == []
+    assert result["scene_start"] == 0
+    assert result["keypoints_2d"] == []
+    assert result["scores"] == []
+
+
 def test_propose_skips_scene_when_lock_raises_value_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -435,9 +536,7 @@ def test_propose_skips_scene_when_lock_raises_value_error(
         scene_start=0,
         scene_end=19,
         lock_scene=lock_fail,
-        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
-            frame_count=len(_scene_frames(frames))
-        ),
+        pose_scene=_jumpshot_pose,
     )
     assert result["ranges"] == []
 
@@ -448,7 +547,7 @@ def test_propose_skips_scene_when_pose_raises_value_error(
     monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
     source = _live_propose_video(tmp_path)
 
-    def pose_fail(_frames: object, _boxes: list[PersonBox]) -> np.ndarray:
+    def pose_fail(_frames: object, _boxes: list[PersonBox]) -> tuple[np.ndarray, np.ndarray]:
         raise ValueError("frames and crop_boxes must have the same length")
 
     result = propose_shot_ranges(
@@ -485,9 +584,7 @@ def test_propose_does_not_swallow_attempt_windows_errors(
             scene_start=0,
             scene_end=19,
             lock_scene=_lock_ok,
-            pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
-                frame_count=len(_scene_frames(frames))
-            ),
+            pose_scene=_jumpshot_pose,
         )
 
 
@@ -509,9 +606,7 @@ def test_propose_shot_ranges_streams_without_loading_all_source_frames(
         scene_start=0,
         scene_end=19,
         lock_scene=_lock_ok,
-        pose_scene=lambda frames, _boxes: jumpshot_keypoints_2d(
-            frame_count=len(_scene_frames(frames))
-        ),
+        pose_scene=_jumpshot_pose,
     )
 
     assert result["frame_count"] == 20
@@ -588,8 +683,9 @@ def test_propose_only_locks_the_requested_scene(
         scene_start=MIN_SCENE_FRAMES,
         scene_end=MIN_SCENE_FRAMES * 2 - 1,
         lock_scene=lock_second_scene,
-        pose_scene=lambda frames, _boxes: np.zeros(
-            (len(_scene_frames(frames)), JOINT_COUNT, 2), dtype=np.float64
+        pose_scene=lambda frames, _boxes: (
+            np.zeros((len(_scene_frames(frames)), JOINT_COUNT, 2), dtype=np.float64),
+            np.ones((len(_scene_frames(frames)), JOINT_COUNT), dtype=np.float64),
         ),
     )
     assert seen_lengths == [MIN_SCENE_FRAMES]
@@ -617,6 +713,16 @@ def test_fixture_propose_streams_without_loading_all_source_frames(
     assert result["frame_count"] == 8
     assert result["fps"] == 30.0
     assert result["ranges"] == [{"start_frame": 0, "end_frame": 7}]
+    assert result["scene_start"] == 0
+    keypoints = result["keypoints_2d"]
+    scores = result["scores"]
+    assert isinstance(keypoints, list)
+    assert isinstance(scores, list)
+    assert len(keypoints) == 8
+    assert len(keypoints[0]) == JOINT_COUNT
+    assert len(scores) == 8
+    assert all(np.isfinite(coord) for frame in keypoints for joint in frame for coord in joint)
+    assert all(score >= 0.3 for frame in scores for score in frame)
 
 
 def test_fixture_propose_returns_selected_scene_as_one_range(

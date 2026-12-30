@@ -20,6 +20,7 @@ from hoop_vision.library.split import (
     scene_ranges,
 )
 from hoop_vision.pose.extract import (
+    COCO17_COUNT,
     estimate_crop_pose,
     extract_pose_in_roi,
     iter_video_frame_range,
@@ -29,7 +30,7 @@ from hoop_vision.pose.extract import (
 )
 
 LockScene = Callable[..., object]
-PoseScene = Callable[..., np.ndarray]
+PoseScene = Callable[..., tuple[np.ndarray, np.ndarray]]
 
 
 def scan_scene_ranges(video_path: Path) -> dict[str, object]:
@@ -63,7 +64,7 @@ def propose_shot_ranges(
     lock_scene: LockScene | None = None,
     pose_scene: PoseScene | None = None,
 ) -> dict[str, object]:
-    """Return source fps, frame count, and proposed inclusive attempt ranges."""
+    """Return source fps, frame count, proposed ranges, and scene-local pose."""
     frame_count, fps = probe_video(video_path, max_seconds=MAX_SOURCE_SECONDS)
     if scene_start < 0 or scene_end >= frame_count or scene_start > scene_end:
         raise ValueError("scene bounds are empty or out of range")
@@ -73,7 +74,15 @@ def propose_shot_ranges(
         ranges: list[dict[str, int]] = []
         if scene_end - scene_start + 1 >= 3:
             ranges = [{"start_frame": scene_start, "end_frame": scene_end}]
-        return {"frame_count": frame_count, "fps": float(fps), "ranges": ranges}
+        keypoints_2d, scores = _fixture_scene_pose(scene_end - scene_start + 1)
+        return _propose_result(
+            frame_count,
+            fps,
+            ranges,
+            scene_start,
+            keypoints_2d,
+            scores,
+        )
 
     detector = None if lock_scene is not None else load_basketball_detector()
     pose_model = None if pose_scene is not None else load_rtmw3d()
@@ -100,14 +109,14 @@ def propose_shot_ranges(
             detector=detector,
             lock_scene=lock_scene,
         )
-        keypoints_2d = _pose_scene_joints(
+        keypoints_2d, scores = _pose_scene_joints(
             scene_frames,
             crop_boxes,
             pose_model=pose_model,
             pose_scene=pose_scene,
         )
     except (ValueError, FileNotFoundError, RuntimeError):
-        return {"frame_count": frame_count, "fps": float(fps), "ranges": []}
+        return _propose_result(frame_count, fps, [], scene_start, [], [])
 
     windows = attempt_windows(
         keypoints_2d,
@@ -119,7 +128,66 @@ def propose_shot_ranges(
     for window_start, window_end in windows:
         proposed.append({"start_frame": window_start, "end_frame": window_end})
     proposed.sort(key=lambda item: item["start_frame"])
-    return {"frame_count": frame_count, "fps": float(fps), "ranges": proposed}
+    return _propose_result(
+        frame_count,
+        fps,
+        proposed,
+        scene_start,
+        keypoints_2d,
+        scores,
+    )
+
+
+def _propose_result(
+    frame_count: int,
+    fps: float,
+    ranges: list[dict[str, int]],
+    scene_start: int,
+    keypoints_2d: np.ndarray | list[object],
+    scores: np.ndarray | list[object],
+) -> dict[str, object]:
+    return {
+        "frame_count": frame_count,
+        "fps": float(fps),
+        "ranges": ranges,
+        "scene_start": scene_start,
+        "keypoints_2d": _nested_list(keypoints_2d),
+        "scores": _nested_list(scores),
+    }
+
+
+def _nested_list(values: np.ndarray | list[object]) -> list[object]:
+    """Convert pose arrays to JSON-safe nested lists."""
+    if isinstance(values, list):
+        return values
+    return np.asarray(values).tolist()
+
+
+def _fixture_scene_pose(frame_count: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return finite drawable COCO-17 joints and scores for fixture Find shots."""
+    keypoints_2d = np.zeros((frame_count, COCO17_COUNT, 2), dtype=np.float64)
+    scores = np.full((frame_count, COCO17_COUNT), 0.95, dtype=np.float64)
+    for frame in range(frame_count):
+        lift = float(frame)
+        pose = keypoints_2d[frame]
+        pose[0] = (80.0, 28.0 - lift)
+        pose[1] = (74.0, 24.0 - lift)
+        pose[2] = (86.0, 24.0 - lift)
+        pose[3] = (70.0, 28.0 - lift)
+        pose[4] = (90.0, 28.0 - lift)
+        pose[5] = (62.0, 48.0 - lift)
+        pose[6] = (98.0, 48.0 - lift)
+        pose[7] = (54.0, 70.0 - lift)
+        pose[8] = (108.0, 62.0 - 2.0 * lift)
+        pose[9] = (50.0, 92.0 - lift)
+        pose[10] = (112.0, 40.0 - 3.0 * lift)
+        pose[11] = (68.0, 88.0)
+        pose[12] = (92.0, 88.0)
+        pose[13] = (66.0, 118.0)
+        pose[14] = (96.0, 118.0)
+        pose[15] = (64.0, 146.0)
+        pose[16] = (98.0, 146.0)
+    return keypoints_2d, scores
 
 
 def _lock_scene_crops(
@@ -156,7 +224,7 @@ def _pose_scene_joints(
     *,
     pose_model: object | None,
     pose_scene: PoseScene | None,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     if pose_scene is not None:
         return pose_scene(frames, crop_boxes)
     if pose_model is None:
@@ -167,9 +235,9 @@ def _pose_scene_joints(
 
     pose_frames = frames()
     with closing(pose_frames):
-        _keypoints_3d, keypoints_2d, _scores = extract_pose_in_roi(
+        _keypoints_3d, keypoints_2d, scores = extract_pose_in_roi(
             pose_frames,
             crop_boxes,
             estimator,
         )
-    return keypoints_2d
+    return keypoints_2d, scores

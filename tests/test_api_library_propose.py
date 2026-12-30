@@ -119,6 +119,23 @@ def test_fixture_propose_returns_whole_clip_range(client: TestClient, tmp_path: 
     assert result["frame_count"] == 8
     assert result["fps"] == 30.0
     assert result["ranges"] == [{"start_frame": 0, "end_frame": 7}]
+    assert result["scene_start"] == 0
+    keypoints = result["keypoints_2d"]
+    scores = result["scores"]
+    assert isinstance(keypoints, list)
+    assert isinstance(scores, list)
+    assert len(keypoints) == 8
+    assert len(keypoints[0]) == 17
+    assert len(keypoints[0][0]) == 2
+    assert len(scores) == 8
+    assert len(scores[0]) == 17
+    assert all(
+        isinstance(coord, (int, float)) and coord == coord
+        for frame in keypoints
+        for joint in frame
+        for coord in joint
+    )
+    assert all(score >= 0.3 for frame in scores for score in frame)
 
 
 def test_missing_click_returns_400(client: TestClient, tmp_path: Path) -> None:

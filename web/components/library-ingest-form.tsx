@@ -7,6 +7,10 @@ import { ClipRangeList } from "@/components/clip-range-list";
 import { ClipTimeline } from "@/components/clip-timeline";
 import { ClipVideoStage } from "@/components/clip-video-stage";
 import { ParticleField } from "@/components/particle-field";
+import {
+  ShooterSkeletonBox,
+  type ShooterScenePose,
+} from "@/components/shooter-skeleton-box";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -95,6 +99,7 @@ type HighlightSource = {
   ranges: EditableClipRange[];
   selectedRangeId: number | null;
   frameIndex: number;
+  pose: ShooterScenePose | null;
 };
 
 type RangePayload = {
@@ -614,6 +619,11 @@ export function LibraryIngestForm() {
   ) {
     setAppliedProposeJobId(proposeJobId);
     const proposed = activePropose.result.ranges;
+    const pose = {
+      sceneStart: activePropose.result.scene_start,
+      keypoints: activePropose.result.keypoints_2d,
+      scores: activePropose.result.scores,
+    };
     const { sourceId, scene } = proposeSceneCapture;
     setEmptyFind(proposed.length === 0);
     setSources((current) =>
@@ -633,6 +643,7 @@ export function LibraryIngestForm() {
           frameIndex: firstInScene
             ? firstInScene.startFrame
             : source.frameIndex,
+          pose,
         };
       }),
     );
@@ -837,6 +848,7 @@ export function LibraryIngestForm() {
       ranges: [],
       selectedRangeId: null,
       frameIndex: 0,
+      pose: null,
     }));
     setSources((current) => [...current, ...added]);
     selectActiveSource(added[0].id);
@@ -954,6 +966,7 @@ export function LibraryIngestForm() {
     }
     setProposeJobId(null);
     setEmptyFind(false);
+    updateSource(activeSource.id, { pose: null });
     setProposeSceneCapture({
       sourceId: activeSource.id,
       scene: {
@@ -1206,19 +1219,33 @@ export function LibraryIngestForm() {
               {timingReady && activeSource.timing.status === "ready" ? (
                 <div className="grid gap-6 md:grid-cols-[minmax(0,1.4fr)_minmax(16rem,1fr)]">
                   <div className="space-y-4">
-                    <ClipVideoStage
-                      key={activeSource.id}
-                      src={activeSource.objectUrl}
-                      fps={activeSource.timing.fps}
-                      frameCount={activeSource.timing.frameCount}
-                      frameIndex={activeSource.frameIndex}
-                      click={displayedClick}
-                      disabled={busy}
-                      onFrameIndexChange={(frameIndex) => {
-                        updateSource(activeSource.id, { frameIndex });
-                      }}
-                      onClickPoint={handleVideoClick}
-                    />
+                    <div
+                      className={
+                        activeSource.pose
+                          ? "grid gap-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(12rem,0.8fr)]"
+                          : undefined
+                      }
+                    >
+                      <ClipVideoStage
+                        key={activeSource.id}
+                        src={activeSource.objectUrl}
+                        fps={activeSource.timing.fps}
+                        frameCount={activeSource.timing.frameCount}
+                        frameIndex={activeSource.frameIndex}
+                        click={displayedClick}
+                        disabled={busy}
+                        onFrameIndexChange={(frameIndex) => {
+                          updateSource(activeSource.id, { frameIndex });
+                        }}
+                        onClickPoint={handleVideoClick}
+                      />
+                      {activeSource.pose ? (
+                        <ShooterSkeletonBox
+                          pose={activeSource.pose}
+                          frameIndex={activeSource.frameIndex}
+                        />
+                      ) : null}
+                    </div>
                     <ClipTimeline
                       frameCount={activeSource.timing.frameCount}
                       scenes={activeSource.scenes}

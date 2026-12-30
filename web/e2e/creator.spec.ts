@@ -317,6 +317,9 @@ test.describe("Creator fixture parity", () => {
     await expect(page.getByText("Clip 1: frames 0–7")).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.getByLabel("Shooter skeleton")).toBeVisible({
+      timeout: 30_000,
+    });
 
     const timeline = page.getByLabel("Clip timeline");
     const outHandle = page.getByRole("button", { name: "Drag clip out point" });
