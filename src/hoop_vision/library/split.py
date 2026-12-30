@@ -28,6 +28,7 @@ _WINDOW_WIDTH = 2
 _CONTENT_WEIGHTS = ContentDetector.Components(1.0, 1.0, 1.0, 1.0)
 _STATIC_SCENE_MAX_DIFF = 5.0
 _SPIKE_RECOVERY_MARGIN = 11.0
+_SIMILAR_COURT_MAX_LUMA_DIFF = 3.5
 _CONTINUATION_MAX_DIFF = 4.0
 _PAN_PROFILE_STABLE_DIFF = 1.0
 _REAPPEARED_FRAME_MAX_DIFF = 0.5
@@ -235,6 +236,21 @@ def _settle_pending_cut(
             elapsed_from_pre_cut,
             recent_frames,
             spike_cut,
+        ):
+            following = _highlight_after_flash_return(
+                index,
+                upto,
+                pending_scene,
+                recent_frames,
+                spike_cut,
+                held_drop_cut,
+            )
+            if following is not None:
+                cuts.append(following)
+                return None, None
+            return None, pending_scene
+        if index == pending_cut + 1 and _flash_spike_exited(
+            frame, pending_cut, pending_scene.pre_cut, recent_frames
         ):
             return None, pending_scene
         elapsed = index - pending_cut
@@ -490,6 +506,22 @@ def _reuse_held_scene_for_candidate(
         return False
     if pending_cut - held_drop_cut > lookahead + 1:
         return False
+    candidate = recent_frames.get(pending_cut)
+    if (
+        candidate is not None
+        and held_scene.motion == (0, 0)
+        and not _returned_to_scene(
+            candidate,
+            pending_scene.pre_cut,
+            held_scene.pre_cut,
+            held_scene.pre_prev,
+            held_scene.motion,
+            pending_cut - held_scene.pre_cut_index,
+            recent_frames,
+            held_drop_cut,
+        )
+    ):
+        return False
     return not _returned_to_scene(
         pending_scene.pre_cut,
         pending_scene.pre_prev,
@@ -537,14 +569,73 @@ def _recovered_from_same_shot_spike(
     if frame_diff + _STATIC_SCENE_MAX_DIFF >= cut_diff:
         return False
     if frame_diff <= allowed:
-        return True
+        return not _similar_court_luma_match(frame, pre_cut, frame_diff)
     if previous is None:
         return False
     continuation = max(_STATIC_SCENE_MAX_DIFF, motion_diff + _STATIC_SCENE_MAX_DIFF)
-    return (
+    recovered = (
         _mean_abs_diff(frame, previous) <= continuation
         and frame_diff <= allowed + _STATIC_SCENE_MAX_DIFF
     )
+    return recovered and not _similar_court_luma_match(frame, pre_cut, frame_diff)
+
+
+def _similar_court_luma_match(frame: np.ndarray, pre_cut: np.ndarray, frame_diff: float) -> bool:
+    """True when a new similar-court view stays close in luma to the pre-cut shot."""
+    if frame_diff <= _STATIC_SCENE_MAX_DIFF:
+        return False
+    luma_diff = _mean_abs_diff(_gray_frame(frame), _gray_frame(pre_cut))
+    return luma_diff <= _SIMILAR_COURT_MAX_LUMA_DIFF
+
+
+def _flash_spike_exited(
+    frame: np.ndarray,
+    pending_cut: int,
+    pre_cut: np.ndarray,
+    recent_frames: dict[int, np.ndarray],
+) -> bool:
+    """True when a one-frame spike is left for a picture closer to the pre-cut shot."""
+    cut_frame = recent_frames.get(pending_cut)
+    if cut_frame is None:
+        return False
+    cut_diff = _mean_abs_diff(cut_frame, pre_cut)
+    if cut_diff <= _SPIKE_RECOVERY_MARGIN:
+        return False
+    exit_diff = _mean_abs_diff(frame, cut_frame)
+    if exit_diff <= _SPIKE_RECOVERY_MARGIN:
+        return False
+    return _mean_abs_diff(frame, pre_cut) + _STATIC_SCENE_MAX_DIFF < exit_diff
+
+
+def _highlight_after_flash_return(
+    index: int,
+    upto: int,
+    pending_scene: _PendingScene,
+    recent_frames: dict[int, np.ndarray],
+    spike_cut: int,
+    held_drop_cut: int | None,
+) -> int | None:
+    """Return a highlight cut hidden just after a dropped flash-exit, if present."""
+    if held_drop_cut is None:
+        return None
+    limit = min(upto, index + _WINDOW_WIDTH + 1)
+    for later in range(index + 1, limit + 1):
+        frame = recent_frames.get(later)
+        previous = recent_frames.get(later - 1)
+        if frame is None:
+            continue
+        if not _returned_to_scene(
+            frame,
+            previous,
+            pending_scene.pre_cut,
+            pending_scene.pre_prev,
+            pending_scene.motion,
+            later - pending_scene.pre_cut_index,
+            recent_frames,
+            spike_cut,
+        ):
+            return later
+    return None
 
 
 def _flash_exit_frame(frame: np.ndarray, previous: np.ndarray | None) -> bool:
