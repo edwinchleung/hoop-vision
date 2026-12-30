@@ -8,6 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scenedetect import AdaptiveDetector, FrameTimecode
 
 from hoop_vision.pose.extract import (
     iter_video_frames,
@@ -17,26 +18,32 @@ from hoop_vision.pose.extract import (
 from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
 
 MAX_SOURCE_SECONDS = 2400
-_MIN_CUT_DIFF = 12.0
-_CUT_MEDIAN_SCALE = 4.0
 _MIN_WINDOW_FRAMES = 3
+_ADAPTIVE_THRESHOLD = 3.0
+_MIN_CONTENT_VAL = 15.0
+_WINDOW_WIDTH = 2
 
 
-def scene_cut_frames(frames: Iterable[np.ndarray]) -> list[int]:
+def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
     """Return interior cut indices where a new scene starts."""
-    diffs: list[float] = []
-    previous_gray: np.ndarray | None = None
-    frame_count = 0
-    for frame in frames:
-        current_gray = _gray(frame)
-        if previous_gray is not None:
-            diffs.append(float(np.mean(np.abs(current_gray - previous_gray))))
-        previous_gray = current_gray
-        frame_count += 1
-    if frame_count < 2:
-        return []
-    threshold = max(_MIN_CUT_DIFF, _CUT_MEDIAN_SCALE * float(np.median(diffs)))
-    return [index for index, diff in enumerate(diffs, start=1) if diff > threshold]
+    if fps <= 0.0:
+        raise ValueError("fps must be positive")
+    detector = AdaptiveDetector(
+        adaptive_threshold=_ADAPTIVE_THRESHOLD,
+        min_scene_len=max(1, round(fps)),
+        window_width=_WINDOW_WIDTH,
+        min_content_val=_MIN_CONTENT_VAL,
+    )
+    cuts: list[int] = []
+    last_timecode: FrameTimecode | None = None
+    for index, frame in enumerate(frames):
+        last_timecode = FrameTimecode(index, fps=fps)
+        for cut in detector.process_frame(last_timecode, _bgr_frame(frame)):
+            cuts.append(int(cut.frame_num))
+    if last_timecode is not None:
+        for cut in detector.post_process(last_timecode):
+            cuts.append(int(cut.frame_num))
+    return cuts
 
 
 def scene_ranges(frame_count: int, cut_frames: list[int]) -> list[tuple[int, int]]:
@@ -198,11 +205,14 @@ def require_source_duration(frame_count: int, fps: float) -> None:
         raise ValueError(source_duration_limit_message(MAX_SOURCE_SECONDS))
 
 
-def _gray(frame: np.ndarray) -> np.ndarray:
+def _bgr_frame(frame: np.ndarray) -> np.ndarray:
     array = np.asarray(frame)
     if array.ndim == 2:
-        return array.astype(np.float64)
-    return cv2.cvtColor(array, cv2.COLOR_BGR2GRAY).astype(np.float64)
+        gray = array if array.dtype == np.uint8 else array.astype(np.uint8)
+        return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    if array.dtype != np.uint8:
+        return array.astype(np.uint8)
+    return array
 
 
 def _knee_flexion_angles(joints: np.ndarray, side: dict[str, int]) -> np.ndarray:

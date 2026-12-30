@@ -29,9 +29,49 @@ RIGHT_SHOULDER, RIGHT_WRIST = 6, 10
 RIGHT_HIP, RIGHT_KNEE, RIGHT_ANKLE = 12, 14, 16
 
 
+MIN_SCENE_FRAMES = 30  # ~1s at FPS
+
+
 def _solid_frames(count: int, value: int, size: int = 16) -> list[np.ndarray]:
     frame = np.full((size, size, 3), value, dtype=np.uint8)
     return [frame.copy() for _ in range(count)]
+
+
+def _pan_frames(count: int, size: int = 64) -> list[np.ndarray]:
+    """Horizontal whip-pan over a static textured field."""
+    canvas_width = size + count * 4
+    xs = np.linspace(0, 255, canvas_width, dtype=np.uint8)
+    canvas = np.zeros((size, canvas_width, 3), dtype=np.uint8)
+    canvas[:, :, 0] = xs
+    canvas[:, :, 1] = 90
+    canvas[:, :, 2] = 180
+    canvas[8:24, :, 1] = 200
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        start = index * 4
+        frames.append(canvas[:, start : start + size].copy())
+    return frames
+
+
+def _moving_blob_frames(count: int, size: int = 64) -> list[np.ndarray]:
+    """A bright blob translating across a dark court-like background."""
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        frame = np.full((size, size, 3), 28, dtype=np.uint8)
+        x = 4 + (index * 2) % max(size - 16, 1)
+        y = 10 + (index % 12)
+        frame[y : y + 12, x : x + 12] = (20, 180, 240)
+        frames.append(frame)
+    return frames
+
+
+def _flicker_frames(count: int, size: int = 32) -> list[np.ndarray]:
+    """Brightness flicker on otherwise identical frames."""
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        value = 50 if index % 2 == 0 else 190
+        frames.append(np.full((size, size, 3), value, dtype=np.uint8))
+    return frames
 
 
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
@@ -101,27 +141,51 @@ def test_max_source_seconds_is_forty_minutes() -> None:
 
 
 def test_identical_frames_produce_no_cuts() -> None:
-    assert scene_cut_frames(_solid_frames(6, 0)) == []
+    assert scene_cut_frames(_solid_frames(6, 0), fps=FPS) == []
 
 
 def test_fewer_than_two_frames_produce_no_cuts() -> None:
-    assert scene_cut_frames([]) == []
-    assert scene_cut_frames(_solid_frames(1, 255)) == []
+    assert scene_cut_frames([], fps=FPS) == []
+    assert scene_cut_frames(_solid_frames(1, 255), fps=FPS) == []
 
 
 def test_black_to_white_cut_is_first_frame_of_new_scene() -> None:
-    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
-    assert scene_cut_frames(frames) == [4]
+    frames = _solid_frames(MIN_SCENE_FRAMES, 0) + _solid_frames(MIN_SCENE_FRAMES, 255)
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
 
 
 def test_scene_cut_frames_matches_list_when_given_an_iterator() -> None:
-    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
-    assert scene_cut_frames(iter(frames)) == scene_cut_frames(frames) == [4]
+    frames = _solid_frames(MIN_SCENE_FRAMES, 0) + _solid_frames(MIN_SCENE_FRAMES, 255)
+    assert (
+        scene_cut_frames(iter(frames), fps=FPS)
+        == scene_cut_frames(frames, fps=FPS)
+        == [MIN_SCENE_FRAMES]
+    )
 
 
 def test_scene_cut_frames_iterator_with_fewer_than_two_frames() -> None:
-    assert scene_cut_frames(iter(())) == []
-    assert scene_cut_frames(iter(_solid_frames(1, 255))) == []
+    assert scene_cut_frames(iter(()), fps=FPS) == []
+    assert scene_cut_frames(iter(_solid_frames(1, 255)), fps=FPS) == []
+
+
+def test_synthetic_pan_produces_no_cuts() -> None:
+    assert scene_cut_frames(_pan_frames(90), fps=FPS) == []
+
+
+def test_moving_blob_produces_no_cuts() -> None:
+    assert scene_cut_frames(_moving_blob_frames(90), fps=FPS) == []
+
+
+def test_brightness_flicker_produces_no_cuts() -> None:
+    assert scene_cut_frames(_flicker_frames(90), fps=FPS) == []
+
+
+def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
+    short = 10
+    frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)
+    cuts = scene_cut_frames(frames, fps=FPS)
+    assert cuts == []
+    assert scene_ranges(len(frames), cuts) == [(0, len(frames) - 1)]
 
 
 def test_scene_ranges_cover_inclusive_spans() -> None:
@@ -319,7 +383,7 @@ def _live_propose_video(tmp_path: Path, frame_count: int = 20) -> Path:
 
 def _two_scene_video(tmp_path: Path) -> Path:
     source = tmp_path / "two_scene.mp4"
-    frames = _solid_frames(4, 0) + _solid_frames(4, 255)
+    frames = _solid_frames(MIN_SCENE_FRAMES, 0) + _solid_frames(MIN_SCENE_FRAMES, 255)
     _write_mp4(source, frames)
     return source
 
@@ -446,11 +510,11 @@ def test_scan_scene_ranges_returns_two_scenes(
     monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
     source = _two_scene_video(tmp_path)
     result = scan_scene_ranges(source)
-    assert result["frame_count"] == 8
+    assert result["frame_count"] == MIN_SCENE_FRAMES * 2
     assert result["fps"] == 30.0
     assert result["scenes"] == [
-        {"start_frame": 0, "end_frame": 3},
-        {"start_frame": 4, "end_frame": 7},
+        {"start_frame": 0, "end_frame": MIN_SCENE_FRAMES - 1},
+        {"start_frame": MIN_SCENE_FRAMES, "end_frame": MIN_SCENE_FRAMES * 2 - 1},
     ]
 
 
@@ -505,15 +569,15 @@ def test_propose_only_locks_the_requested_scene(
         source_type="phone",
         shooting_side="right",
         click_xy=(8.0, 8.0),
-        click_frame=5,
-        scene_start=4,
-        scene_end=7,
+        click_frame=MIN_SCENE_FRAMES + 5,
+        scene_start=MIN_SCENE_FRAMES,
+        scene_end=MIN_SCENE_FRAMES * 2 - 1,
         lock_scene=lock_second_scene,
         pose_scene=lambda frames, _boxes: np.zeros(
             (len(_scene_frames(frames)), JOINT_COUNT, 2), dtype=np.float64
         ),
     )
-    assert seen_lengths == [4]
+    assert seen_lengths == [MIN_SCENE_FRAMES]
 
 
 def test_fixture_propose_streams_without_loading_all_source_frames(
@@ -550,8 +614,10 @@ def test_fixture_propose_returns_selected_scene_as_one_range(
         source_type="phone",
         shooting_side="right",
         click_xy=(8.0, 8.0),
-        click_frame=5,
-        scene_start=4,
-        scene_end=7,
+        click_frame=MIN_SCENE_FRAMES + 5,
+        scene_start=MIN_SCENE_FRAMES,
+        scene_end=MIN_SCENE_FRAMES * 2 - 1,
     )
-    assert result["ranges"] == [{"start_frame": 4, "end_frame": 7}]
+    assert result["ranges"] == [
+        {"start_frame": MIN_SCENE_FRAMES, "end_frame": MIN_SCENE_FRAMES * 2 - 1}
+    ]

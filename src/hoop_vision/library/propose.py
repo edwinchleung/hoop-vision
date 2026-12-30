@@ -43,7 +43,7 @@ def scan_scene_ranges(video_path: Path) -> dict[str, object]:
 
     frames, _stream_fps = iter_video_frames(video_path)
     with closing(frames):
-        cuts = scene_cut_frames(frames)
+        cuts = scene_cut_frames(frames, fps=fps)
     spans = scene_ranges(frame_count, cuts)
     scene_list = [{"start_frame": start, "end_frame": end} for start, end in spans]
     return {"frame_count": frame_count, "fps": float(fps), "scenes": scene_list}
