@@ -532,7 +532,8 @@ export function LibraryIngestForm() {
     proposeActive ||
     sceneCutsSlotBusy ||
     sceneCutsActive ||
-    sceneCutsStartInflight !== null;
+    sceneCutsStartInflight !== null ||
+    sceneCutsBusyRetryId !== null;
 
   const applyCompletedSceneCuts = (
     jobId: string,
@@ -735,6 +736,7 @@ export function LibraryIngestForm() {
           }, SCENE_CUTS_BUSY_RETRY_MS);
           return;
         }
+        sceneCutsKickoffRef.current.delete(sourceId);
         setSceneCutsStartInflight((current) =>
           current === sourceId ? null : current,
         );
