@@ -329,6 +329,7 @@ export function LibraryIngestForm() {
   const [sources, setSources] = useState<HighlightSource[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const nextSourceId = useRef(0);
+  const sceneCutsStartInflight = useRef<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [emptyFind, setEmptyFind] = useState(false);
   const [ingestJobId, setIngestJobId] = useState<string | null>(null);
@@ -396,15 +397,40 @@ export function LibraryIngestForm() {
     },
   });
 
-  const activeSceneCutsJobId =
-    sources.find((source) => source.id === activeId)?.sceneCutsJobId ??
-    sources[0]?.sceneCutsJobId ??
-    null;
+  const activeSource = sources.find((source) => source.id === activeId) ?? sources[0];
+
+  const activeSceneCutsJobId = activeSource?.sceneCutsJobId ?? null;
+
+  const pendingSceneCutsJobId =
+    sources.find(
+      (source) =>
+        source.sceneCutsJobId !== null &&
+        source.appliedSceneCutsJobId !== source.sceneCutsJobId,
+    )?.sceneCutsJobId ?? null;
 
   const sceneCutsJobQuery = useQuery({
     queryKey: ["library-scene-cuts-job", activeSceneCutsJobId],
     queryFn: () => fetchSceneCutsJob(activeSceneCutsJobId!),
     enabled: activeSceneCutsJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (
+        status === "succeeded" ||
+        status === "failed" ||
+        query.state.error instanceof MissingJobError
+      ) {
+        return false;
+      }
+      return 800;
+    },
+  });
+
+  const pendingSceneCutsJobQuery = useQuery({
+    queryKey: ["library-scene-cuts-job", pendingSceneCutsJobId, "slot"],
+    queryFn: () => fetchSceneCutsJob(pendingSceneCutsJobId!),
+    enabled:
+      pendingSceneCutsJobId !== null &&
+      pendingSceneCutsJobId !== activeSceneCutsJobId,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       if (
@@ -447,7 +473,27 @@ export function LibraryIngestForm() {
       activeSceneCuts.status === "queued" ||
       activeSceneCuts.status === "running");
 
-  const activeSource = sources.find((source) => source.id === activeId) ?? sources[0];
+  const slotSceneCuts =
+    pendingSceneCutsJobId === activeSceneCutsJobId
+      ? activeSceneCuts
+      : pendingSceneCutsJobQuery.data;
+  const slotSceneCutsMissing =
+    pendingSceneCutsJobId === activeSceneCutsJobId
+      ? sceneCutsMissing
+      : pendingSceneCutsJobQuery.error instanceof MissingJobError;
+  const sceneCutsSlotBusy =
+    pendingSceneCutsJobId !== null &&
+    !slotSceneCutsMissing &&
+    (slotSceneCuts === undefined ||
+      slotSceneCuts.status === "queued" ||
+      slotSceneCuts.status === "running");
+
+  const workSlotBusy =
+    ingestMutation.isPending ||
+    proposeMutation.isPending ||
+    ingestActive ||
+    proposeActive ||
+    sceneCutsSlotBusy;
 
   if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
     setClearedIngestJobId(ingestJobId);
@@ -461,36 +507,63 @@ export function LibraryIngestForm() {
     }
   }
 
+  const applyCompletedSceneCuts = (
+    jobId: string,
+    result: NonNullable<LibrarySceneCutsJob["result"]>,
+  ) => {
+    const scenes = result.scenes.map((scene) => ({
+      startFrame: scene.start_frame,
+      endFrame: scene.end_frame,
+    }));
+    const first = scenes[0] ?? null;
+    setSources((current) =>
+      current.map((source) => {
+        if (
+          source.sceneCutsJobId !== jobId ||
+          source.appliedSceneCutsJobId === jobId
+        ) {
+          return source;
+        }
+        return {
+          ...source,
+          appliedSceneCutsJobId: jobId,
+          scenes,
+          selectedSceneIndex: first ? 0 : null,
+          sceneClick: null,
+          frameIndex: first ? first.startFrame : source.frameIndex,
+        };
+      }),
+    );
+  };
+
   if (
     activeSceneCuts?.status === "succeeded" &&
     activeSceneCuts.result &&
-    activeSceneCutsJobId !== null &&
-    activeSource
+    activeSceneCutsJobId !== null
   ) {
-    const sourceNeedsApply =
-      activeSource.sceneCutsJobId === activeSceneCutsJobId &&
-      activeSource.appliedSceneCutsJobId !== activeSceneCutsJobId;
-    if (sourceNeedsApply) {
-      const scenes = activeSceneCuts.result.scenes.map((scene) => ({
-        startFrame: scene.start_frame,
-        endFrame: scene.end_frame,
-      }));
-      const first = scenes[0] ?? null;
-      setSources((current) =>
-        current.map((source) => {
-          if (source.id !== activeSource.id) {
-            return source;
-          }
-          return {
-            ...source,
-            appliedSceneCutsJobId: activeSceneCutsJobId,
-            scenes,
-            selectedSceneIndex: first ? 0 : null,
-            sceneClick: null,
-            frameIndex: first ? first.startFrame : source.frameIndex,
-          };
-        }),
-      );
+    const needsApply = sources.some(
+      (source) =>
+        source.sceneCutsJobId === activeSceneCutsJobId &&
+        source.appliedSceneCutsJobId !== activeSceneCutsJobId,
+    );
+    if (needsApply) {
+      applyCompletedSceneCuts(activeSceneCutsJobId, activeSceneCuts.result);
+    }
+  }
+
+  if (
+    pendingSceneCutsJobId !== null &&
+    pendingSceneCutsJobId !== activeSceneCutsJobId &&
+    slotSceneCuts?.status === "succeeded" &&
+    slotSceneCuts.result
+  ) {
+    const needsApply = sources.some(
+      (source) =>
+        source.sceneCutsJobId === pendingSceneCutsJobId &&
+        source.appliedSceneCutsJobId !== pendingSceneCutsJobId,
+    );
+    if (needsApply) {
+      applyCompletedSceneCuts(pendingSceneCutsJobId, slotSceneCuts.result);
     }
   }
 
@@ -551,15 +624,58 @@ export function LibraryIngestForm() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!activeSource) {
+      return;
+    }
+    if (activeSource.timing.status !== "ready") {
+      return;
+    }
+    if (activeSource.sceneCutsJobId !== null) {
+      return;
+    }
+    if (workSlotBusy) {
+      return;
+    }
+    if (sceneCutsStartInflight.current !== null) {
+      return;
+    }
+
+    const sourceId = activeSource.id;
+    sceneCutsStartInflight.current = sourceId;
+    void startSceneCuts(activeSource.file)
+      .then((jobId) => {
+        setSources((current) =>
+          current.map((source) =>
+            source.id === sourceId && source.sceneCutsJobId === null
+              ? { ...source, sceneCutsJobId: jobId }
+              : source,
+          ),
+        );
+        setSceneCutsStartError(null);
+      })
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error ? error.message : "Camera-cut scan failed";
+        setSceneCutsStartError(message);
+      })
+      .finally(() => {
+        if (sceneCutsStartInflight.current === sourceId) {
+          sceneCutsStartInflight.current = null;
+        }
+      });
+  }, [
+    activeSource?.id,
+    activeSource?.timing.status,
+    activeSource?.sceneCutsJobId,
+    activeSource?.file,
+    workSlotBusy,
+  ]);
+
   const selectedRange =
     activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??
     null;
-  const busy =
-    ingestMutation.isPending ||
-    proposeMutation.isPending ||
-    ingestActive ||
-    proposeActive ||
-    sceneCutsActive;
+  const busy = workSlotBusy;
   const errorMessage =
     formError ??
     ingestMutation.error?.message ??
@@ -599,21 +715,6 @@ export function LibraryIngestForm() {
           ),
         );
         setSceneCutsStartError(null);
-        void startSceneCuts(file)
-          .then((jobId) => {
-            setSources((current) =>
-              current.map((source) =>
-                source.id === sourceId
-                  ? { ...source, sceneCutsJobId: jobId }
-                  : source,
-              ),
-            );
-          })
-          .catch((error: unknown) => {
-            const message =
-              error instanceof Error ? error.message : "Camera-cut scan failed";
-            setSceneCutsStartError(message);
-          });
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : "Preview failed";
