@@ -272,6 +272,37 @@ def probe_video(
     return count, fps
 
 
+def inspect_video_timing(
+    video_path: Path,
+    *,
+    max_seconds: float | None = None,
+) -> tuple[int, float]:
+    """Return fps and frame count from metadata when it is trustworthy."""
+    import cv2
+
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        raise FileNotFoundError(video_path)
+    try:
+        fps = float(capture.get(cv2.CAP_PROP_FPS))
+        meta_count = int(round(float(capture.get(cv2.CAP_PROP_FRAME_COUNT))))
+        width = float(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = float(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        ok, frame = capture.read()
+        if not ok or frame is None:
+            raise ValueError(f"video has no frames: {video_path}")
+        if fps <= 0.0:
+            raise ValueError(f"video fps must be positive: {video_path}")
+        trustworthy = meta_count > 0 and width > 0.0 and height > 0.0
+        if trustworthy:
+            if max_seconds is not None and (float(meta_count) / fps) > max_seconds:
+                raise ValueError(source_duration_limit_message(max_seconds))
+            return meta_count, fps
+    finally:
+        capture.release()
+    return probe_video(video_path, max_seconds=max_seconds)
+
+
 def read_video_frames(video_path: Path) -> tuple[list[np.ndarray], float]:
     """Decode BGR frames and fps from a video file."""
     frames, fps = iter_video_frames(video_path)
@@ -283,17 +314,43 @@ def iter_video_frame_range(
     start_frame: int,
     end_frame: int,
 ) -> Iterator[np.ndarray]:
-    """Yield an inclusive frame range from a video without storing the clip."""
-    frames, _fps = iter_video_frames(video_path)
-    try:
-        for index, frame in enumerate(frames):
-            if index < start_frame:
-                continue
-            if index > end_frame:
-                break
-            yield frame
-    finally:
-        frames.close()
+    """Yield an inclusive frame range, seeking when the landed index is correct."""
+    import cv2
+
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        raise FileNotFoundError(video_path)
+    next_index = 0
+    if start_frame > 0:
+        capture.set(cv2.CAP_PROP_POS_FRAMES, float(start_frame))
+        landed = int(round(float(capture.get(cv2.CAP_PROP_POS_FRAMES))))
+        if landed == start_frame:
+            next_index = start_frame
+        else:
+            capture.release()
+            capture = cv2.VideoCapture(str(video_path))
+            if not capture.isOpened():
+                raise FileNotFoundError(video_path)
+            next_index = 0
+
+    def frames() -> Iterator[np.ndarray]:
+        index = next_index
+        try:
+            while index < start_frame:
+                ok, _frame = capture.read()
+                if not ok:
+                    return
+                index += 1
+            while index <= end_frame:
+                ok, frame = capture.read()
+                if not ok or frame is None:
+                    break
+                yield frame
+                index += 1
+        finally:
+            capture.release()
+
+    return frames()
 
 
 def run_pose_extraction(

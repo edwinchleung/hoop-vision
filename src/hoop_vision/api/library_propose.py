@@ -8,7 +8,7 @@ from pathlib import Path
 
 from hoop_vision.library.propose import propose_shot_ranges, scan_scene_ranges
 from hoop_vision.library.split import MAX_SOURCE_SECONDS
-from hoop_vision.pose.extract import probe_video
+from hoop_vision.pose.extract import inspect_video_timing
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +28,7 @@ class LibraryProposeRequest:
 
 
 def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, float]:
-    """Decode a Library source and reject unreadable, empty, or over-long clips."""
+    """Read Library timing and reject unreadable, empty, or over-long clips."""
     if not video_bytes:
         raise ValueError("upload is empty")
     suffix = Path(filename).suffix or ".mp4"
@@ -36,7 +36,7 @@ def inspect_library_timing(video_bytes: bytes, filename: str) -> tuple[int, floa
         handle.write(video_bytes)
         temp_path = Path(handle.name)
     try:
-        frame_count, fps = probe_video(temp_path, max_seconds=MAX_SOURCE_SECONDS)
+        frame_count, fps = inspect_video_timing(temp_path, max_seconds=MAX_SOURCE_SECONDS)
         return frame_count, float(fps)
     except FileNotFoundError as exc:
         raise ValueError("video is unreadable") from exc

@@ -309,7 +309,7 @@ def test_library_timing_rejects_source_longer_than_forty_minutes(
             raise ValueError(overlong_message)
         return overlong_count, fps
 
-    monkeypatch.setattr("hoop_vision.api.library_propose.probe_video", fake_probe)
+    monkeypatch.setattr("hoop_vision.api.library_propose.inspect_video_timing", fake_probe)
     response = client.post(
         "/library/timing",
         files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},

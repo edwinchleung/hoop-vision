@@ -15,6 +15,8 @@ from hoop_vision.data import load_shot
 from hoop_vision.ingest.phone import PersonBox
 from hoop_vision.pose.extract import (
     extract_pose_in_roi,
+    inspect_video_timing,
+    iter_video_frame_range,
     iter_video_frames,
     map_crop_keypoints_to_frame,
     pose_quality_flags,
@@ -373,6 +375,125 @@ def test_probe_video_raises_when_clip_has_no_frames(
     monkeypatch.setattr(cv2, "VideoCapture", lambda _path: EmptyCapture())
     with pytest.raises(ValueError, match="no frames"):
         probe_video(video_path)
+
+
+def test_inspect_video_timing_rejects_empty_unreadable_and_overlong_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cheap timing rejects empty, unreadable, and over-40-minute clips."""
+    empty_path = tmp_path / "empty.mp4"
+    empty_path.write_bytes(b"")
+    with pytest.raises((FileNotFoundError, ValueError)):
+        inspect_video_timing(empty_path, max_seconds=2400)
+
+    unreadable = tmp_path / "missing.mp4"
+    with pytest.raises((FileNotFoundError, ValueError)):
+        inspect_video_timing(unreadable, max_seconds=2400)
+
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+    with pytest.raises(ValueError, match="source video is longer than 0.05 seconds"):
+        inspect_video_timing(video_path, max_seconds=0.05)
+
+    real_capture = cv2.VideoCapture
+
+    class ZeroCountCapture:
+        def __init__(self, path: str) -> None:
+            self._inner = real_capture(path)
+
+        def isOpened(self) -> bool:
+            return self._inner.isOpened()
+
+        def get(self, prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return 0.0
+            return float(self._inner.get(prop))
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return self._inner.read()
+
+        def set(self, prop: int, value: float) -> bool:
+            return bool(self._inner.set(prop, value))
+
+        def release(self) -> None:
+            self._inner.release()
+
+    monkeypatch.setattr(cv2, "VideoCapture", ZeroCountCapture)
+    with pytest.raises(ValueError, match="source video is longer than 0.05 seconds"):
+        inspect_video_timing(video_path, max_seconds=0.05)
+
+
+def test_inspect_video_timing_reads_metadata_without_full_decode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trustworthy metadata lets cheap timing skip a full-file decode."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+
+    def fail_probe(*_args: object, **_kwargs: object) -> tuple[int, float]:
+        raise AssertionError("cheap timing must not full-decode when metadata is trustworthy")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.probe_video", fail_probe)
+    frame_count, fps = inspect_video_timing(video_path, max_seconds=2400)
+    assert frame_count == 4
+    assert fps == 30.0
+
+
+def test_iter_video_frame_range_matches_skip_from_zero(tmp_path: Path) -> None:
+    """A seeked interior range yields the same frames as skipping from frame 0."""
+    video_path = tmp_path / "short.mp4"
+    source_frames = _solid_frames(8)
+    _write_mp4(video_path, source_frames, fps=30.0)
+
+    decoded, _fps = iter_video_frames(video_path)
+    expected = list(decoded)[2:6]
+    ranged = list(iter_video_frame_range(video_path, 2, 5))
+
+    assert len(ranged) == 4
+    for expected_frame, ranged_frame in zip(expected, ranged, strict=True):
+        np.testing.assert_array_equal(ranged_frame, expected_frame)
+
+
+def test_iter_video_frame_range_falls_back_when_seek_lands_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wrong CAP_PROP_POS_FRAMES landings fall back to skip-from-zero."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(8), fps=30.0)
+    decoded, _fps = iter_video_frames(video_path)
+    expected = list(decoded)[3:7]
+    real_capture = cv2.VideoCapture
+
+    class StuckSeekCapture:
+        def __init__(self, path: str) -> None:
+            self._inner = real_capture(path)
+            self._seek_requested = False
+
+        def isOpened(self) -> bool:
+            return self._inner.isOpened()
+
+        def get(self, prop: int) -> float:
+            if prop == cv2.CAP_PROP_POS_FRAMES and self._seek_requested:
+                return 0.0
+            return float(self._inner.get(prop))
+
+        def set(self, prop: int, value: float) -> bool:
+            if prop == cv2.CAP_PROP_POS_FRAMES:
+                self._seek_requested = True
+                return True
+            return bool(self._inner.set(prop, value))
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return self._inner.read()
+
+        def release(self) -> None:
+            self._inner.release()
+
+    monkeypatch.setattr(cv2, "VideoCapture", StuckSeekCapture)
+    ranged = list(iter_video_frame_range(video_path, 3, 6))
+    assert len(ranged) == 4
+    for expected_frame, ranged_frame in zip(expected, ranged, strict=True):
+        np.testing.assert_array_equal(ranged_frame, expected_frame)
 
 
 def test_probe_video_raises_when_fps_is_not_positive(

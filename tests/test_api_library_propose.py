@@ -14,6 +14,7 @@ from httpx import Response
 from starlette.testclient import TestClient
 
 from hoop_vision.api import create_app
+from hoop_vision.api.library_propose import inspect_library_timing
 from hoop_vision.app.pipeline import process_upload
 
 _FORM = {
@@ -272,3 +273,53 @@ def test_scene_cuts_routes_precede_player_route(client: TestClient) -> None:
 def test_unknown_scene_cuts_job_returns_404(client: TestClient) -> None:
     """An unknown scene-cuts job id is not found."""
     assert client.get("/library/scene-cuts/missing").status_code == 404
+
+
+def test_inspect_library_timing_rejects_empty_unreadable_and_overlong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cheap Library timing rejects empty, unreadable, and over-40-minute clips."""
+    from hoop_vision.library.split import MAX_SOURCE_SECONDS
+    from hoop_vision.pose.extract import source_duration_limit_message
+
+    with pytest.raises(ValueError, match="upload is empty"):
+        inspect_library_timing(b"", "highlight.mp4")
+
+    with pytest.raises(ValueError, match="video is unreadable"):
+        inspect_library_timing(b"not-a-video", "highlight.mp4")
+
+    video = _tiny_mp4_bytes(tmp_path, frame_count=8)
+    monkeypatch.setattr("hoop_vision.library.split.MAX_SOURCE_SECONDS", 0.05)
+    monkeypatch.setattr("hoop_vision.api.library_propose.MAX_SOURCE_SECONDS", 0.05)
+    with pytest.raises(ValueError, match="source video is longer than 0.05 seconds"):
+        inspect_library_timing(video, "highlight.mp4")
+
+    overlong_count = int(MAX_SOURCE_SECONDS * 30.0) + 1
+    overlong_message = source_duration_limit_message(MAX_SOURCE_SECONDS)
+
+    def fake_timing(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        fps = 30.0
+        if max_seconds is not None and (overlong_count / fps) > max_seconds:
+            raise ValueError(overlong_message)
+        return overlong_count, fps
+
+    monkeypatch.setattr("hoop_vision.library.split.MAX_SOURCE_SECONDS", MAX_SOURCE_SECONDS)
+    monkeypatch.setattr("hoop_vision.api.library_propose.MAX_SOURCE_SECONDS", MAX_SOURCE_SECONDS)
+    monkeypatch.setattr("hoop_vision.api.library_propose.inspect_video_timing", fake_timing)
+    with pytest.raises(ValueError, match="source video is longer than 40 minutes"):
+        inspect_library_timing(video, "highlight.mp4")
+
+
+def test_inspect_library_timing_does_not_full_decode_when_metadata_is_trustworthy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Library inspect uses cheap timing instead of a full-file probe."""
+    video = _tiny_mp4_bytes(tmp_path, frame_count=8)
+
+    def fail_probe(*_args: object, **_kwargs: object) -> tuple[int, float]:
+        raise AssertionError("Library timing must not full-decode when metadata is trustworthy")
+
+    monkeypatch.setattr("hoop_vision.pose.extract.probe_video", fail_probe)
+    frame_count, fps = inspect_library_timing(video, "highlight.mp4")
+    assert frame_count == 8
+    assert fps == 30.0

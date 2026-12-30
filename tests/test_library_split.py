@@ -19,6 +19,7 @@ from hoop_vision.library.split import (
     scene_cut_frames,
     scene_ranges,
     source_duration_seconds,
+    write_video_frame_range,
 )
 from hoop_vision.pose.extract import read_video_frames
 
@@ -306,6 +307,26 @@ def test_cut_video_range_writes_inclusive_frame_count(tmp_path: Path) -> None:
     _write_mp4(source, frames)
 
     written = cut_video_range(source, 2, 5, dest)
+
+    assert written == 4
+    cut_frames, _fps = read_video_frames(dest)
+    assert len(cut_frames) == 4
+    source_frames, _source_fps = read_video_frames(source)
+    for cut_frame, source_frame in zip(cut_frames, source_frames[2:6], strict=True):
+        assert cut_frame.shape == source_frame.shape
+
+
+def test_write_video_frame_range_writes_requested_inclusive_frames(tmp_path: Path) -> None:
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    frames = []
+    for index in range(8):
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        frame[:, :] = (index * 20, 40, 80)
+        frames.append(frame)
+    _write_mp4(source, frames)
+
+    written = write_video_frame_range(source, 30.0, 8, 2, 5, dest)
 
     assert written == 4
     cut_frames, _fps = read_video_frames(dest)
@@ -622,6 +643,26 @@ def test_scan_scene_ranges_returns_two_scenes(
     result = scan_scene_ranges(source)
     assert result["frame_count"] == MIN_SCENE_FRAMES * 2
     assert result["fps"] == 30.0
+    assert set(result) == {"frame_count", "fps", "scenes"}
+    assert result["scenes"] == [
+        {"start_frame": 0, "end_frame": MIN_SCENE_FRAMES - 1},
+        {"start_frame": MIN_SCENE_FRAMES, "end_frame": MIN_SCENE_FRAMES * 2 - 1},
+    ]
+
+
+def test_scan_scene_ranges_counts_frames_without_a_prior_full_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _two_scene_video(tmp_path)
+
+    def fail_probe(*_args: object, **_kwargs: object) -> tuple[int, float]:
+        raise AssertionError("live camera cuts must count frames in the detector pass")
+
+    monkeypatch.setattr("hoop_vision.library.propose.probe_video", fail_probe)
+    result = scan_scene_ranges(source)
+    assert result["frame_count"] == MIN_SCENE_FRAMES * 2
+    assert result["fps"] == 30.0
     assert result["scenes"] == [
         {"start_frame": 0, "end_frame": MIN_SCENE_FRAMES - 1},
         {"start_frame": MIN_SCENE_FRAMES, "end_frame": MIN_SCENE_FRAMES * 2 - 1},
@@ -742,3 +783,58 @@ def test_fixture_propose_returns_selected_scene_as_one_range(
     assert result["ranges"] == [
         {"start_frame": MIN_SCENE_FRAMES, "end_frame": MIN_SCENE_FRAMES * 2 - 1}
     ]
+
+
+def test_propose_shot_ranges_loads_models_once_across_two_jobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hoop_vision.library.propose as propose_mod
+
+    monkeypatch.delenv("HOOP_UI_FIXTURE", raising=False)
+    source = _live_propose_video(tmp_path)
+    loads = {"detector": 0, "pose": 0}
+
+    def counting_detector(*_args: object, **_kwargs: object) -> object:
+        loads["detector"] += 1
+        return object()
+
+    def counting_pose(*_args: object, **_kwargs: object) -> object:
+        loads["pose"] += 1
+        return object()
+
+    def fake_lock(frames: object, *_args: object, **_kwargs: object) -> _LockResult:
+        decoded = _scene_frames(frames)
+        box = PersonBox(0.0, 0.0, 16.0, 16.0)
+        return _LockResult([box] * len(decoded))
+
+    def fake_pose_joints(
+        frames: object,
+        _boxes: list[PersonBox],
+        *,
+        pose_model: object | None,
+        pose_scene: object | None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        decoded = _scene_frames(frames)
+        joints = np.zeros((len(decoded), JOINT_COUNT, 2), dtype=np.float64)
+        scores = np.full((len(decoded), JOINT_COUNT), 0.91, dtype=np.float64)
+        return joints, scores
+
+    propose_mod._cached_detector = None
+    propose_mod._cached_pose_model = None
+    monkeypatch.setattr(propose_mod, "load_basketball_detector", counting_detector)
+    monkeypatch.setattr(propose_mod, "load_rtmw3d", counting_pose)
+    monkeypatch.setattr(propose_mod, "lock_clip", fake_lock)
+    monkeypatch.setattr(propose_mod, "_pose_scene_joints", fake_pose_joints)
+
+    for _ in range(2):
+        propose_shot_ranges(
+            source,
+            source_type="phone",
+            shooting_side="right",
+            click_xy=(8.0, 8.0),
+            click_frame=4,
+            scene_start=0,
+            scene_end=19,
+        )
+
+    assert loads == {"detector": 1, "pose": 1}

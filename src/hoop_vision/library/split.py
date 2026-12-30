@@ -11,8 +11,8 @@ import numpy as np
 from scenedetect import AdaptiveDetector, FrameTimecode
 
 from hoop_vision.pose.extract import (
-    iter_video_frames,
-    probe_video,
+    inspect_video_timing,
+    iter_video_frame_range,
     source_duration_limit_message,
 )
 from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
@@ -171,7 +171,7 @@ def cut_video_range(
     """Write an inclusive frame range to dest_path and return the written count."""
     source = Path(video_path)
     try:
-        frame_count, fps = probe_video(source, max_seconds=MAX_SOURCE_SECONDS)
+        frame_count, fps = inspect_video_timing(source, max_seconds=MAX_SOURCE_SECONDS)
     except FileNotFoundError as exc:
         raise ValueError(f"video is unreadable: {source}") from exc
     except ValueError as exc:
@@ -226,13 +226,9 @@ def write_video_frame_range(
     writer: cv2.VideoWriter | None = None
     written = 0
     try:
-        frames, _fps = iter_video_frames(source)
+        frames = iter_video_frame_range(source, start_frame, end_frame)
         with closing(frames):
-            for index, frame in enumerate(frames):
-                if index < start_frame:
-                    continue
-                if index > end_frame:
-                    break
+            for frame in frames:
                 if writer is None:
                     height, width = frame.shape[:2]
                     dest.parent.mkdir(parents=True, exist_ok=True)

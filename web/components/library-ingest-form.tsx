@@ -562,6 +562,14 @@ export function LibraryIngestForm() {
           selectedSceneIndex: first ? 0 : null,
           sceneClick: null,
           frameIndex: first ? first.startFrame : source.frameIndex,
+          timing:
+            source.timing.status === "ready"
+              ? {
+                  status: "ready",
+                  fps: result.fps,
+                  frameCount: result.frame_count,
+                }
+              : source.timing,
         };
       }),
     );

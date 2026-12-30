@@ -26,7 +26,7 @@ from hoop_vision.library.split import (
     remap_click_frame,
     write_video_frame_range,
 )
-from hoop_vision.pose.extract import probe_video
+from hoop_vision.pose.extract import inspect_video_timing
 from hoop_vision.versioning import PIPELINE_VERSION
 
 _UNSAFE_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
@@ -98,7 +98,7 @@ def clips_from_source_ranges(
         source_path = Path(tmp) / f"source{suffix}"
         source_path.write_bytes(video_bytes)
         try:
-            frame_count, fps = probe_video(source_path, max_seconds=MAX_SOURCE_SECONDS)
+            frame_count, fps = inspect_video_timing(source_path, max_seconds=MAX_SOURCE_SECONDS)
         except (FileNotFoundError, ValueError) as exc:
             raise LibraryUploadError(str(exc) if str(exc) else "video is unreadable") from exc
         clips: list[LibraryUploadClip] = []
