@@ -12,7 +12,7 @@ type FieldProps = {
 export function Field({ id, label, children, className }: FieldProps) {
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <Label htmlFor={id} className="text-sm font-medium text-ink">
+      <Label htmlFor={id} id={`${id}-label`} className="text-sm font-medium text-ink">
         {label}
       </Label>
       {children}

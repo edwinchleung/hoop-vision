@@ -68,6 +68,7 @@ export function HistoryCatalog() {
         <Field id="history-source" label="Source type" className="min-w-[10rem] flex-1">
           <Select
             className="w-full"
+            aria-labelledby="history-source-label"
             selectedKey={filters.sourceType}
             onSelectionChange={(key) => {
               if (key === "all" || key === "phone" || key === "broadcast") {
@@ -78,7 +79,11 @@ export function HistoryCatalog() {
               }
             }}
           >
-            <SelectTrigger id="history-source" className="w-full">
+            <SelectTrigger
+              id="history-source"
+              aria-labelledby="history-source-label"
+              className="w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -107,6 +112,7 @@ export function HistoryCatalog() {
         <Field id="history-flag" label="Quality flag" className="min-w-[10rem] flex-1">
           <Select
             className="w-full"
+            aria-labelledby="history-flag-label"
             selectedKey={filters.qualityFlag === "" ? ALL_FLAGS : filters.qualityFlag}
             onSelectionChange={(key) => {
               const next = key === ALL_FLAGS || key == null ? "" : String(key);
@@ -116,7 +122,11 @@ export function HistoryCatalog() {
               }));
             }}
           >
-            <SelectTrigger id="history-flag" className="w-full">
+            <SelectTrigger
+              id="history-flag"
+              aria-labelledby="history-flag-label"
+              className="w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

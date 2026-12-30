@@ -89,7 +89,7 @@ function AppShellFrame({
   return (
     <div className="flex min-h-full flex-col bg-canvas">
       {fixture ? <FixtureBanner /> : null}
-      <header className="sticky top-0 z-20 bg-transparent">
+      <header className="sticky top-0 z-20 bg-canvas">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <Wordmark />
           <nav

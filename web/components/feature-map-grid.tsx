@@ -6,16 +6,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/base/table/table";
-
-function formatFeatureValue(value: unknown): string {
-  if (typeof value === "number") {
-    return value.toFixed(3);
-  }
-  if (typeof value === "boolean") {
-    return value ? "true" : "false";
-  }
-  return String(value);
-}
+import { formatFeatureValue } from "@/lib/format-feature-value";
 
 export function FeatureMapGrid({
   title,
