@@ -1,6 +1,6 @@
 # Library inbox ingest
 
-The Library page clip editor takes a local highlight (up to 5 minutes), proposes shot ranges, and writes trimmed inbox clips. Library decode streams frames, so a 5-minute source no longer requires holding every frame in RAM. The CLI still ingests owned or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Do not download NBA, YouTube, or other third-party highlight footage.
+The Library page clip editor takes a local highlight (up to 40 minutes), proposes shot ranges, and writes trimmed inbox clips. Library decode streams frames, so a 40-minute source does not require holding every frame in RAM. The CLI still ingests owned or clearly reusable **pre-trimmed** jumpshot clips from a local inbox. Do not download NBA, YouTube, or other third-party highlight footage.
 
 ## Layout
 
@@ -60,7 +60,7 @@ Shared fields follow the sidecar rules above, except the web form does not take 
 - **Source URL** or **Provenance**: fill at least one.
 - **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
 
-The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 5 minutes are rejected. Timing, Find shots, range cuts, and ingest decode the highlight by streaming frames instead of loading the full clip into memory.
+The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 40 minutes are rejected. Timing, Find shots, range cuts, and ingest decode the highlight by streaming frames instead of loading the full clip into memory.
 
 Web flow:
 

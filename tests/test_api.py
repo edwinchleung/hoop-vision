@@ -293,18 +293,20 @@ def test_preview_streams_without_storing_frames(
     assert response.headers.get("x-frame-count") == "1"
 
 
-def test_library_timing_rejects_source_longer_than_five_minutes(
+def test_library_timing_rejects_source_longer_than_forty_minutes(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """POST /library/timing rejects a Library source longer than 5 minutes."""
+    """POST /library/timing rejects a Library source longer than 40 minutes."""
     from hoop_vision.library.split import MAX_SOURCE_SECONDS
+    from hoop_vision.pose.extract import source_duration_limit_message
 
     overlong_count = int(MAX_SOURCE_SECONDS * 30.0) + 1
+    overlong_message = source_duration_limit_message(MAX_SOURCE_SECONDS)
 
     def fake_probe(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
         fps = 30.0
         if max_seconds is not None and (overlong_count / fps) > max_seconds:
-            raise ValueError("source video is longer than 5 minutes")
+            raise ValueError(overlong_message)
         return overlong_count, fps
 
     monkeypatch.setattr("hoop_vision.api.library_propose.probe_video", fake_probe)
@@ -313,13 +315,13 @@ def test_library_timing_rejects_source_longer_than_five_minutes(
         files={"file": ("highlight.mp4", _tiny_preview_mp4(tmp_path), "video/mp4")},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "source video is longer than 5 minutes"
+    assert response.json()["detail"] == overlong_message
 
 
-def test_preview_allows_source_longer_than_five_minutes(
+def test_preview_allows_source_longer_than_forty_minutes(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Creator POST /preview stays uncapped when a clip is longer than 5 minutes."""
+    """Creator POST /preview stays uncapped when a clip is longer than 40 minutes."""
     import numpy as np
 
     from hoop_vision.library.split import MAX_SOURCE_SECONDS

@@ -291,7 +291,7 @@ def create_app() -> FastAPI:
 
     @app.post("/library/timing")
     async def library_timing(file: Annotated[UploadFile, File()]) -> dict[str, object]:
-        """Return fps and frame count for a Library highlight of at most 5 minutes."""
+        """Return fps and frame count for a Library highlight of at most 40 minutes."""
         body = await file.read()
         try:
             frame_count, fps = inspect_library_timing(body, file.filename or "clip.mp4")

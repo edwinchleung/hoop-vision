@@ -9,10 +9,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from hoop_vision.pose.extract import iter_video_frames, probe_video
+from hoop_vision.pose.extract import (
+    iter_video_frames,
+    probe_video,
+    source_duration_limit_message,
+)
 from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
 
-MAX_SOURCE_SECONDS = 300
+MAX_SOURCE_SECONDS = 2400
 _MIN_CUT_DIFF = 12.0
 _CUT_MEDIAN_SCALE = 4.0
 _MIN_WINDOW_FRAMES = 3
@@ -93,7 +97,7 @@ def cut_video_range(
     except FileNotFoundError as exc:
         raise ValueError(f"video is unreadable: {source}") from exc
     except ValueError as exc:
-        if str(exc) == "source video is longer than 5 minutes":
+        if str(exc) == source_duration_limit_message(MAX_SOURCE_SECONDS):
             raise
         raise ValueError(f"video is unreadable: {source}") from exc
     return write_video_frame_range(source, fps, frame_count, start_frame, end_frame, dest_path)
@@ -189,9 +193,9 @@ def source_duration_seconds(frame_count: int, fps: float) -> float:
 
 
 def require_source_duration(frame_count: int, fps: float) -> None:
-    """Raise ValueError when the source is longer than 5 minutes."""
+    """Raise ValueError when the source is longer than MAX_SOURCE_SECONDS."""
     if source_duration_seconds(frame_count, fps) > MAX_SOURCE_SECONDS:
-        raise ValueError("source video is longer than 5 minutes")
+        raise ValueError(source_duration_limit_message(MAX_SOURCE_SECONDS))
 
 
 def _gray(frame: np.ndarray) -> np.ndarray:

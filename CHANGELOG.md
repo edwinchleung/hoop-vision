@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 — 2026-12-30
+
+Package version `0.8.0`. Pipeline version remains `0.5.0`. Library source highlights are capped at 40 minutes so longer local reels can be timed, split, and ingested. Decode still streams frames. HoopVision does not download footage.
+
 ## 0.7.1 — 2026-12-29
 
 Package version `0.7.1`. Pipeline version remains `0.5.0`. Library timing, Find shots, range cuts, ingest, Creator preview, shooter lock, and pose stream video decode instead of loading every BGR frame into RAM. A 5-minute Library source no longer requires holding the full highlight in memory. Source highlights stay capped at 5 minutes. HoopVision does not download footage.

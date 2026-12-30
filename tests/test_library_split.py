@@ -96,8 +96,8 @@ def _two_attempt_track() -> np.ndarray:
     return np.concatenate([first, gap, second], axis=0)
 
 
-def test_max_source_seconds_is_five_minutes() -> None:
-    assert MAX_SOURCE_SECONDS == 300
+def test_max_source_seconds_is_forty_minutes() -> None:
+    assert MAX_SOURCE_SECONDS == 2400
 
 
 def test_identical_frames_produce_no_cuts() -> None:
@@ -272,7 +272,7 @@ def test_cut_video_range_rejects_overlong_source_before_writing(
     _write_mp4(source, _solid_frames(4, 30, size=32))
     monkeypatch.setattr("hoop_vision.library.split.MAX_SOURCE_SECONDS", 0.05)
 
-    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+    with pytest.raises(ValueError, match="source video is longer than 0.05 seconds"):
         cut_video_range(source, 0, 1, dest)
 
     assert not dest.exists()
@@ -291,15 +291,15 @@ def test_cut_video_range_rejects_empty_or_out_of_range(tmp_path: Path) -> None:
         cut_video_range(tmp_path / "missing.mp4", 0, 1, dest)
 
 
-def test_source_longer_than_five_minutes_is_rejected() -> None:
+def test_source_longer_than_forty_minutes_is_rejected() -> None:
     fps = 30.0
     frame_count = int(MAX_SOURCE_SECONDS * fps) + 1
     assert source_duration_seconds(frame_count, fps) > MAX_SOURCE_SECONDS
-    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+    with pytest.raises(ValueError, match="source video is longer than 40 minutes"):
         require_source_duration(frame_count, fps)
 
 
-def test_source_of_exactly_five_minutes_is_allowed() -> None:
+def test_source_of_exactly_forty_minutes_is_allowed() -> None:
     fps = 30.0
     frame_count = int(MAX_SOURCE_SECONDS * fps)
     require_source_duration(frame_count, fps)

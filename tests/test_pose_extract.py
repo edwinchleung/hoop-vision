@@ -308,7 +308,7 @@ def test_probe_video_rejects_when_duration_exceeds_max_seconds(tmp_path: Path) -
     video_path = tmp_path / "short.mp4"
     _write_mp4(video_path, _solid_frames(4), fps=30.0)
 
-    with pytest.raises(ValueError, match="source video is longer than 5 minutes"):
+    with pytest.raises(ValueError, match="source video is longer than 0.05 seconds"):
         probe_video(video_path, max_seconds=0.05)
 
     video_path.unlink()

@@ -25,6 +25,16 @@ COCO17_COUNT = 17
 POSE_INPUT_SIZE = (288, 384)
 OVERLAY_NAME = "overlay.mp4"
 
+
+def source_duration_limit_message(max_seconds: float) -> str:
+    """Return the reject message for a source longer than max_seconds."""
+    if max_seconds >= 60.0 and float(max_seconds).is_integer() and int(max_seconds) % 60 == 0:
+        minutes = int(max_seconds) // 60
+        unit = "minute" if minutes == 1 else "minutes"
+        return f"source video is longer than {minutes} {unit}"
+    return f"source video is longer than {max_seconds:g} seconds"
+
+
 PoseEstimator = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray, np.ndarray]]
 
 
@@ -254,7 +264,7 @@ def probe_video(
         for _frame in frame_iter:
             count += 1
             if max_seconds is not None and fps > 0.0 and (float(count) / fps) > max_seconds:
-                raise ValueError("source video is longer than 5 minutes")
+                raise ValueError(source_duration_limit_message(max_seconds))
     if count == 0:
         raise ValueError(f"video has no frames: {video_path}")
     if fps <= 0.0:
