@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 — 2026-12-30
+
+Package version `0.9.0`. Pipeline version remains `0.5.0`. The Library highlight editor scans camera cuts first, then runs Find shots only inside the opened scene. HoopVision does not download footage.
+
 ## 0.8.0 — 2026-12-30
 
 Package version `0.8.0`. Pipeline version remains `0.5.0`. Library source highlights are capped at 40 minutes so longer local reels can be timed, split, and ingested. Decode still streams frames. HoopVision does not download footage.

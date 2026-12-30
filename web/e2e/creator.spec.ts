@@ -301,6 +301,14 @@ test.describe("Creator fixture parity", () => {
       )
       .toBeGreaterThan(0);
 
+    await expect(page.getByRole("heading", { name: "Camera-cut scenes" })).toBeVisible({
+      timeout: 60_000,
+    });
+    await page
+      .locator('section[aria-labelledby="scenes-heading"] button')
+      .first()
+      .click();
+
     const shooter = page.getByLabel("Click the shooter on the video");
     await expect(shooter).toBeVisible();
     await shooter.click({ position: { x: 120, y: 90 } });

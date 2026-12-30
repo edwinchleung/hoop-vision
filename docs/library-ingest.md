@@ -64,8 +64,8 @@ The CLI still reads `player_id` from each sidecar and inbox folder. Source highl
 
 Web flow:
 
-1. Upload a highlight and click the shooter on the video.
-2. **Find shots** posts `POST /library/propose-clips` through the Next `/api/library/propose-clips` proxy. The page polls `GET /library/propose-clips/{job_id}`.
+1. Upload a highlight. The page runs a camera-cut scan (`POST /library/scene-cuts`, polled at `GET /library/scene-cuts/{job_id}`).
+2. Open a scene from the camera-cut list, click the shooter on a frame inside that scene, then **Find shots** in that scene only (`POST /library/propose-clips` via `/api/library/propose-clips`, polled at `GET /library/propose-clips/{job_id}`).
 3. Adjust proposed ranges, or add a clip by hand. Click the shooter on a frame inside every kept range. Jersey number and team color stay optional per clip.
 4. **Ingest clips** posts `POST /library/ingest` with one source file and a `ranges` JSON array. The job cuts each kept range, remaps `click_frame` into the trimmed clip, writes one inbox pair per range, and runs inbox ingest.
 
@@ -75,7 +75,7 @@ When a stem is already taken, the job adds a numeric suffix. Each web submit run
 
 A successful ingest rebuilds `library.json` from accepted ledger records only and refreshes the player list. After a clean ingest the editor clears the active source.
 
-In fixture mode (`HOOP_UI_FIXTURE=1`), propose returns one synthetic whole-clip range (`start_frame` 0 through the last frame) when the source has at least 3 frames. Fixture ingest processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
+In fixture mode (`HOOP_UI_FIXTURE=1`), the camera-cut scan returns one whole-source scene when the clip has at least 3 frames (otherwise `scenes` is empty). Find shots in an opened scene returns one synthetic range covering that scene when the scene span has at least 3 frames. Fixture ingest processes only the clips from the current upload and stores synthetic shots. Those shots still go into the configured data root, and the ingest rebuilds that root's `library.json`. Use a separate `HOOP_DATA_ROOT` for manual fixture ingest.
 
 ## Resume
 

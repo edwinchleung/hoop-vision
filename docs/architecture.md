@@ -20,7 +20,7 @@ lock → crop → RTMW3D → dip/set/release → Base/Upper DTW → FastAPI → 
 
 ## Library ingest
 
-Reference clips can be added from the Library page clip editor or from the inbox CLI (`scripts/ingest_library.py`). The editor takes a highlight and a shooter click, proposes attempt ranges with `POST /library/propose-clips`, then range-ingests the kept clips with `POST /library/ingest`. Library decode streams frames, so a 40-minute source does not require holding every frame in RAM. Source highlights longer than 40 minutes are rejected. `library/` cuts each kept range into the inbox and runs the inbox ingest, which rebuilds `library.json` from accepted ledger records. The page follows propose and ingest jobs. Library ingest and Creator uploads share one work slot. HoopVision does not download footage. See [library-ingest.md](library-ingest.md).
+Reference clips can be added from the Library page clip editor or from the inbox CLI (`scripts/ingest_library.py`). The editor uploads a highlight, scans camera cuts with `POST /library/scene-cuts`, opens a scene, takes a shooter click inside that scene, and proposes attempt ranges for that scene with `POST /library/propose-clips`, then range-ingests the kept clips with `POST /library/ingest`. Library decode streams frames, so a 40-minute source does not require holding every frame in RAM. Source highlights longer than 40 minutes are rejected. `library/` cuts each kept range into the inbox and runs the inbox ingest, which rebuilds `library.json` from accepted ledger records. The page follows scene-cut, propose, and ingest jobs. Library ingest and Creator uploads share one work slot. HoopVision does not download footage. See [library-ingest.md](library-ingest.md).
 
 ## Records
 

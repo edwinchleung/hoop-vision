@@ -463,6 +463,16 @@ def test_fixture_scan_scene_ranges_returns_whole_source(
     assert result["scenes"] == [{"start_frame": 0, "end_frame": 7}]
 
 
+def test_fixture_scan_scene_ranges_returns_empty_when_too_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    source = _live_propose_video(tmp_path, frame_count=2)
+    result = scan_scene_ranges(source)
+    assert result["frame_count"] == 2
+    assert result["scenes"] == []
+
+
 def test_propose_rejects_click_outside_scene(tmp_path: Path) -> None:
     source = _live_propose_video(tmp_path)
     with pytest.raises(ValueError, match="outside the cut range"):

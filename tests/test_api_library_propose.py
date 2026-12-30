@@ -129,6 +129,15 @@ def test_missing_click_returns_400(client: TestClient, tmp_path: Path) -> None:
     assert response.status_code == 400
 
 
+def test_missing_scene_bounds_returns_400(client: TestClient, tmp_path: Path) -> None:
+    """Propose requires inclusive scene_start and scene_end."""
+    video = _tiny_mp4_bytes(tmp_path)
+    response = _post_propose(client, video, scene_start=None, scene_end=None)
+
+    assert response.status_code == 400
+    assert "scene_start and scene_end are required" in response.json()["detail"]
+
+
 def test_propose_conflicts_with_running_upload(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +169,8 @@ def test_propose_routes_precede_player_route(client: TestClient) -> None:
     player_index = paths.index("/library/{player_id}")
     assert paths.index("/library/propose-clips") < player_index
     assert paths.index("/library/propose-clips/{job_id}") < player_index
+    assert paths.index("/library/scene-cuts") < player_index
+    assert paths.index("/library/scene-cuts/{job_id}") < player_index
     assert client.get("/library/propose-clips").status_code != 404
 
 
@@ -185,6 +196,20 @@ def test_fixture_scene_cuts_returns_whole_source_scene(client: TestClient, tmp_p
     result = finished["result"]
     assert result["frame_count"] == 8
     assert result["scenes"] == [{"start_frame": 0, "end_frame": 7}]
+
+
+def test_fixture_scene_cuts_returns_no_scenes_when_too_short(
+    client: TestClient, tmp_path: Path
+) -> None:
+    video = _tiny_mp4_bytes(tmp_path, frame_count=2)
+    response = _post_scene_cuts(client, video)
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    finished = _poll(client, f"/library/scene-cuts/{job_id}")
+    assert finished["status"] == "succeeded"
+    result = finished["result"]
+    assert result["frame_count"] == 2
+    assert result["scenes"] == []
 
 
 def test_click_outside_scene_returns_400(client: TestClient, tmp_path: Path) -> None:

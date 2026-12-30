@@ -329,11 +329,8 @@ export function LibraryIngestForm() {
   const [sources, setSources] = useState<HighlightSource[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const nextSourceId = useRef(0);
-  const [sceneCutsStartInflight, setSceneCutsStartInflight] = useState<number | null>(
-    null,
-  );
   const activeIdRef = useRef(activeId);
-  activeIdRef.current = activeId;
+  const sceneCutsKickoffRef = useRef<Set<number>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
   const [emptyFind, setEmptyFind] = useState(false);
   const [ingestJobId, setIngestJobId] = useState<string | null>(null);
@@ -346,6 +343,15 @@ export function LibraryIngestForm() {
     scene: SceneSpan;
   } | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
+
+  const selectActiveSource = (id: number | null) => {
+    setActiveId(id);
+    setSceneCutsStartError(null);
+  };
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   const statusQuery = useQuery({
     queryKey: ["settings-status"],
@@ -498,19 +504,7 @@ export function LibraryIngestForm() {
     ingestActive ||
     proposeActive ||
     sceneCutsSlotBusy ||
-    sceneCutsStartInflight !== null;
-
-  if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
-    setClearedIngestJobId(ingestJobId);
-    if (ingestKeptSource(result)) {
-      const active = sources.find((source) => source.id === activeId) ?? sources[0];
-      if (active) {
-        const remaining = sources.filter((source) => source.id !== active.id);
-        setSources(remaining);
-        setActiveId(remaining[0]?.id ?? null);
-      }
-    }
-  }
+    sceneCutsActive;
 
   const applyCompletedSceneCuts = (
     jobId: string,
@@ -540,6 +534,18 @@ export function LibraryIngestForm() {
       }),
     );
   };
+
+  if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
+    setClearedIngestJobId(ingestJobId);
+    if (ingestKeptSource(result)) {
+      const active = sources.find((source) => source.id === activeId) ?? sources[0];
+      if (active) {
+        const remaining = sources.filter((source) => source.id !== active.id);
+        setSources(remaining);
+        selectActiveSource(remaining[0]?.id ?? null);
+      }
+    }
+  }
 
   if (
     activeSceneCuts?.status === "succeeded" &&
@@ -630,10 +636,6 @@ export function LibraryIngestForm() {
   }, []);
 
   useEffect(() => {
-    setSceneCutsStartError(null);
-  }, [activeId]);
-
-  useEffect(() => {
     if (!activeSource) {
       return;
     }
@@ -649,14 +651,17 @@ export function LibraryIngestForm() {
     if (workSlotBusy) {
       return;
     }
-    if (sceneCutsStartInflight !== null) {
-      return;
-    }
 
     const sourceId = activeSource.id;
-    setSceneCutsStartInflight(sourceId);
-    void startSceneCuts(activeSource.file)
+    if (sceneCutsKickoffRef.current.has(sourceId)) {
+      return;
+    }
+    sceneCutsKickoffRef.current.add(sourceId);
+    const file = activeSource.file;
+
+    void startSceneCuts(file)
       .then((jobId) => {
+        sceneCutsKickoffRef.current.delete(sourceId);
         setSources((current) =>
           current.map((source) =>
             source.id === sourceId && source.sceneCutsJobId === null
@@ -669,27 +674,15 @@ export function LibraryIngestForm() {
         }
       })
       .catch((error: unknown) => {
+        sceneCutsKickoffRef.current.delete(sourceId);
         if (activeIdRef.current !== sourceId) {
           return;
         }
         const message =
           error instanceof Error ? error.message : "Camera-cut scan failed";
         setSceneCutsStartError(message);
-      })
-      .finally(() => {
-        setSceneCutsStartInflight((current) =>
-          current === sourceId ? null : current,
-        );
       });
-  }, [
-    activeSource?.id,
-    activeSource?.timing.status,
-    activeSource?.sceneCutsJobId,
-    activeSource?.file,
-    workSlotBusy,
-    sceneCutsStartInflight,
-    sceneCutsStartError,
-  ]);
+  }, [activeSource, workSlotBusy, sceneCutsStartError]);
 
   const selectedRange =
     activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??
@@ -774,7 +767,7 @@ export function LibraryIngestForm() {
       frameIndex: 0,
     }));
     setSources((current) => [...current, ...added]);
-    setActiveId(added[0].id);
+    selectActiveSource(added[0].id);
     setEmptyFind(false);
     for (const source of added) {
       loadTiming(source.id, source.file);
@@ -785,11 +778,9 @@ export function LibraryIngestForm() {
     if (!activeSource) {
       return;
     }
-    setSources((current) => {
-      const remaining = current.filter((source) => source.id !== activeSource.id);
-      setActiveId(remaining[0]?.id ?? null);
-      return remaining;
-    });
+    const remaining = sources.filter((source) => source.id !== activeSource.id);
+    setSources(remaining);
+    selectActiveSource(remaining[0]?.id ?? null);
     setEmptyFind(false);
   };
 
@@ -1104,7 +1095,7 @@ export function LibraryIngestForm() {
                         type="button"
                         aria-pressed={source.id === activeSource.id}
                         onClick={() => {
-                          setActiveId(source.id);
+                          selectActiveSource(source.id);
                           setEmptyFind(false);
                         }}
                         className={cn(
@@ -1367,7 +1358,7 @@ export function LibraryIngestForm() {
         activeSource.scenes.length === 0 &&
         activeSource.sceneCutsJobId === null &&
         sceneCutsStartError === null &&
-        sceneCutsStartInflight !== activeSource.id ? (
+        !workSlotBusy ? (
           <StatusBanner tone="danger">
             Camera-cut scan did not start. Re-add the highlight or try again later.
           </StatusBanner>

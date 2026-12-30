@@ -4,5 +4,5 @@ from hoop_vision import __version__
 
 
 def test_version() -> None:
-    """Published version matches the 0.8.0 package SemVer."""
-    assert __version__ == "0.8.0"
+    """Published version matches the 0.9.0 package SemVer."""
+    assert __version__ == "0.9.0"
