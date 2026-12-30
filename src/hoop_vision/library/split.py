@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from scenedetect import AdaptiveDetector, FrameTimecode
+from scenedetect import AdaptiveDetector, ContentDetector, FrameTimecode
 
 from hoop_vision.pose.extract import (
     inspect_video_timing,
@@ -21,9 +21,11 @@ from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
 MAX_SOURCE_SECONDS = 2400
 _MIN_WINDOW_FRAMES = 3
 _ADAPTIVE_THRESHOLD = 3.0
-_MIN_CONTENT_VAL = 15.0
+_MIN_CONTENT_VAL = 5.0
 _WINDOW_WIDTH = 2
-_FLASH_RETURN_MAX_DIFF = 12.0
+_CONTENT_WEIGHTS = ContentDetector.Components(1.0, 1.0, 1.0, 1.0)
+_STATIC_SCENE_MAX_DIFF = 5.0
+_MAX_SCENE_SHIFT = 8
 
 
 def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
@@ -36,6 +38,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
         min_scene_len=min_scene_len,
         window_width=_WINDOW_WIDTH,
         min_content_val=_MIN_CONTENT_VAL,
+        weights=_CONTENT_WEIGHTS,
     )
     lookahead = _flash_lookahead_frames(min_scene_len)
     cuts: list[int] = []
@@ -81,27 +84,23 @@ def _settle_pending_cut(
     upto: int,
     lookahead: int,
 ) -> int | None:
-    """Drop a pending cut that is a flash; accept it after lookahead."""
+    """Drop a pending cut that returns to the pre-cut scene; accept it after lookahead."""
     if pending_cut is None:
         return None
     pre_cut = recent_frames.get(pending_cut - 1)
     if pre_cut is None:
         cuts.append(pending_cut)
         return None
-    saw_flash_exit = False
+    pre_motion = _scene_motion(recent_frames, pending_cut - 1)
     for index in range(pending_cut + 1, upto + 1):
         frame = recent_frames.get(index)
         previous = recent_frames.get(index - 1)
-        if frame is None or previous is None:
+        if frame is None:
             continue
-        if _mean_abs_diff(frame, pre_cut) <= _FLASH_RETURN_MAX_DIFF:
+        if _returned_to_scene(frame, previous, pre_cut, pre_motion):
             return None
-        consecutive = _mean_abs_diff(frame, previous)
-        if saw_flash_exit and consecutive <= _FLASH_RETURN_MAX_DIFF:
-            return None
-        if consecutive > _FLASH_RETURN_MAX_DIFF:
-            saw_flash_exit = True
-        if index - pending_cut >= lookahead and not saw_flash_exit:
+        elapsed = index - pending_cut
+        if elapsed > lookahead or (elapsed >= lookahead and not _flash_exit_frame(frame, previous)):
             cuts.append(pending_cut)
             return None
     return pending_cut
@@ -115,13 +114,78 @@ def _prune_recent_frames(
 ) -> None:
     keep_from = index - (lookahead + _WINDOW_WIDTH + 2)
     if pending_cut is not None:
-        keep_from = min(keep_from, pending_cut - 1)
+        keep_from = min(keep_from, pending_cut - 2)
     for old in [frame_index for frame_index in recent_frames if frame_index < keep_from]:
         del recent_frames[old]
 
 
 def _mean_abs_diff(left: np.ndarray, right: np.ndarray) -> float:
     return float(np.mean(np.abs(left.astype(np.int16) - right.astype(np.int16))))
+
+
+def _gray_frame(frame: np.ndarray) -> np.ndarray:
+    if frame.ndim == 2:
+        return frame
+    return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+
+def _best_shift(left: np.ndarray, right: np.ndarray) -> tuple[int, int, float]:
+    """Return dx, dy, and overlap MAD that best align right onto left."""
+    left_gray = _gray_frame(left)
+    right_gray = _gray_frame(right)
+    height, width = left_gray.shape
+    best = (0, 0, _mean_abs_diff(left_gray, right_gray))
+    for dy in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
+        for dx in range(-_MAX_SCENE_SHIFT, _MAX_SCENE_SHIFT + 1):
+            if dx == 0 and dy == 0:
+                continue
+            left_y0, left_y1 = max(0, dy), height + min(0, dy)
+            left_x0, left_x1 = max(0, dx), width + min(0, dx)
+            right_y0, right_y1 = max(0, -dy), height + min(0, -dy)
+            right_x0, right_x1 = max(0, -dx), width + min(0, -dx)
+            if left_y1 <= left_y0 or left_x1 <= left_x0:
+                continue
+            diff = _mean_abs_diff(
+                left_gray[left_y0:left_y1, left_x0:left_x1],
+                right_gray[right_y0:right_y1, right_x0:right_x1],
+            )
+            if diff < best[2]:
+                best = (dx, dy, diff)
+    return best
+
+
+def _scene_motion(recent_frames: dict[int, np.ndarray], pre_cut_index: int) -> tuple[int, int]:
+    """Return the pre-cut pan shift, or (0, 0) when the scene is static."""
+    previous = recent_frames.get(pre_cut_index - 1)
+    current = recent_frames.get(pre_cut_index)
+    if previous is None or current is None:
+        return (0, 0)
+    dx, dy, residual = _best_shift(previous, current)
+    if residual > _STATIC_SCENE_MAX_DIFF or (dx == 0 and dy == 0):
+        return (0, 0)
+    return (dx, dy)
+
+
+def _returned_to_scene(
+    frame: np.ndarray,
+    previous: np.ndarray | None,
+    pre_cut: np.ndarray,
+    pre_motion: tuple[int, int],
+) -> bool:
+    """True when a later frame matches the pre-cut scene, including a continuing pan."""
+    if pre_motion == (0, 0):
+        return _mean_abs_diff(frame, pre_cut) <= _STATIC_SCENE_MAX_DIFF
+    if previous is None:
+        return False
+    dx, dy, residual = _best_shift(previous, frame)
+    return residual <= _STATIC_SCENE_MAX_DIFF and (dx, dy) == pre_motion
+
+
+def _flash_exit_frame(frame: np.ndarray, previous: np.ndarray | None) -> bool:
+    """True when this frame is a large jump away from the previous flash frame."""
+    if previous is None:
+        return False
+    return _mean_abs_diff(frame, previous) > _STATIC_SCENE_MAX_DIFF
 
 
 def scene_ranges(frame_count: int, cut_frames: list[int]) -> list[tuple[int, int]]:

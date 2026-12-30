@@ -95,6 +95,59 @@ def _pan_flash_frames(flash_len: int, count: int = 90) -> list[np.ndarray]:
     return frames
 
 
+def _build_court_base(size: int = 64) -> np.ndarray:
+    """Shared hardwood, crowd strip, and lane markings for both highlight views."""
+    frame = np.zeros((size, size, 3), dtype=np.uint8)
+    frame[:, :, 0] = 48
+    frame[:, :, 1] = 102
+    frame[:, :, 2] = 178
+    frame[:14, :, :] = (22, 38, 58)
+    frame[44:46, :, 1] = 235
+    frame[44:46, :, 2] = 235
+    frame[30:58, size // 2 - 1 : size // 2 + 1, 1] = 210
+    frame[18:32, 6:14, 0] = 200
+    frame[18:32, 6:14, 1] = 130
+    frame[18:32, 6:14, 2] = 40
+    return frame
+
+
+def _court_view(
+    camera_offset: int,
+    player_x: int,
+    player_y: int,
+    *,
+    size: int = 64,
+) -> np.ndarray:
+    """One broadcast-style court frame: same palette, different camera and player."""
+    base = _build_court_base(size)
+    wide = np.tile(base, (1, 2, 1))
+    start = min(camera_offset, size)
+    frame = wide[:, start : start + size].copy()
+    py, px = player_y, player_x
+    frame[py : py + 12, px : px + 7, 0] = 35
+    frame[py : py + 12, px : px + 7, 1] = 70
+    frame[py : py + 12, px : px + 7, 2] = 210
+    return frame
+
+
+def _similar_court_frames(
+    *,
+    count_per_scene: int = MIN_SCENE_FRAMES,
+    flash_len: int = 0,
+    size: int = 64,
+) -> list[np.ndarray]:
+    """Two same-arena highlight angles with a hard cut, optional in-scene flash."""
+    scene_a = [_court_view(0, 12, 24, size=size) for _ in range(count_per_scene)]
+    scene_b = [_court_view(8, 38, 26, size=size) for _ in range(count_per_scene)]
+    frames = scene_a + scene_b
+    if flash_len > 0:
+        flash_start = count_per_scene + count_per_scene // 2
+        white = np.full((size, size, 3), 255, dtype=np.uint8)
+        for index in range(flash_len):
+            frames[flash_start + index] = white.copy()
+    return frames
+
+
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
     height, width = frames[0].shape[:2]
     writer = cv2.VideoWriter(
@@ -172,6 +225,17 @@ def test_fewer_than_two_frames_produce_no_cuts() -> None:
 
 def test_black_to_white_cut_is_first_frame_of_new_scene() -> None:
     frames = _solid_frames(MIN_SCENE_FRAMES, 0) + _solid_frames(MIN_SCENE_FRAMES, 255)
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+def test_similar_court_hard_cut_returns_highlight_boundary() -> None:
+    frames = _similar_court_frames()
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
+
+
+@pytest.mark.parametrize("flash_len", [8, 9, 15])
+def test_similar_court_flash_cuts_once_at_highlight_not_on_flash(flash_len: int) -> None:
+    frames = _similar_court_frames(flash_len=flash_len)
     assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
 
 
