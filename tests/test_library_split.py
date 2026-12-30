@@ -74,6 +74,16 @@ def _flicker_frames(count: int, size: int = 32) -> list[np.ndarray]:
     return frames
 
 
+def _flash_frames(flash_len: int, count: int = 90, size: int = 16) -> list[np.ndarray]:
+    """Mid-gray clip with a short full-white flash that returns to the original scene."""
+    frames = _solid_frames(count, 128, size=size)
+    start = count // 2
+    white = np.full((size, size, 3), 255, dtype=np.uint8)
+    for index in range(flash_len):
+        frames[start + index] = white.copy()
+    return frames
+
+
 def _write_mp4(path: Path, frames: list[np.ndarray], fps: float = 30.0) -> None:
     height, width = frames[0].shape[:2]
     writer = cv2.VideoWriter(
@@ -178,6 +188,11 @@ def test_moving_blob_produces_no_cuts() -> None:
 
 def test_brightness_flicker_produces_no_cuts() -> None:
     assert scene_cut_frames(_flicker_frames(90), fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2, 3, 5])
+def test_camera_flash_produces_no_cuts(flash_len: int) -> None:
+    assert scene_cut_frames(_flash_frames(flash_len), fps=FPS) == []
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:

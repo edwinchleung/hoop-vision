@@ -22,28 +22,99 @@ _MIN_WINDOW_FRAMES = 3
 _ADAPTIVE_THRESHOLD = 3.0
 _MIN_CONTENT_VAL = 15.0
 _WINDOW_WIDTH = 2
+_FLASH_LOOKAHEAD_FRAMES = 8
+_FLASH_RETURN_MAX_DIFF = 12.0
 
 
 def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
     """Return interior cut indices where a new scene starts."""
     if fps <= 0.0:
         raise ValueError("fps must be positive")
+    min_scene_len = max(1, round(fps))
     detector = AdaptiveDetector(
         adaptive_threshold=_ADAPTIVE_THRESHOLD,
-        min_scene_len=max(1, round(fps)),
+        min_scene_len=min_scene_len,
         window_width=_WINDOW_WIDTH,
         min_content_val=_MIN_CONTENT_VAL,
     )
+    lookahead = _flash_lookahead_frames(min_scene_len)
     cuts: list[int] = []
+    recent_frames: dict[int, np.ndarray] = {}
+    pending_cut: int | None = None
     last_timecode: FrameTimecode | None = None
+    last_index = -1
     for index, frame in enumerate(frames):
+        last_index = index
+        bgr = np.array(_bgr_frame(frame), copy=True)
+        recent_frames[index] = bgr
         last_timecode = FrameTimecode(index, fps=fps)
-        for cut in detector.process_frame(last_timecode, _bgr_frame(frame)):
-            cuts.append(int(cut.frame_num))
+        pending_cut = _settle_pending_cut(
+            pending_cut, recent_frames, cuts, upto=index, lookahead=lookahead
+        )
+        for cut in detector.process_frame(last_timecode, bgr):
+            pending_cut = int(cut.frame_num)
+            pending_cut = _settle_pending_cut(
+                pending_cut, recent_frames, cuts, upto=index, lookahead=lookahead
+            )
+        _prune_recent_frames(recent_frames, index, pending_cut, lookahead)
     if last_timecode is not None:
         for cut in detector.post_process(last_timecode):
-            cuts.append(int(cut.frame_num))
+            pending_cut = int(cut.frame_num)
+    pending_cut = _settle_pending_cut(
+        pending_cut, recent_frames, cuts, upto=last_index, lookahead=lookahead
+    )
+    if pending_cut is not None:
+        cuts.append(pending_cut)
     return cuts
+
+
+def _flash_lookahead_frames(min_scene_len: int) -> int:
+    """Return how many frames after a candidate cut to watch for a flash return."""
+    return max(5, min(_FLASH_LOOKAHEAD_FRAMES, min_scene_len - 1))
+
+
+def _settle_pending_cut(
+    pending_cut: int | None,
+    recent_frames: dict[int, np.ndarray],
+    cuts: list[int],
+    *,
+    upto: int,
+    lookahead: int,
+) -> int | None:
+    """Drop a pending cut that returns to the prior scene; accept it after lookahead."""
+    if pending_cut is None:
+        return None
+    pre_cut = recent_frames.get(pending_cut - 1)
+    if pre_cut is None:
+        cuts.append(pending_cut)
+        return None
+    for index in range(pending_cut + 1, upto + 1):
+        frame = recent_frames.get(index)
+        if frame is None:
+            continue
+        if _mean_abs_diff(frame, pre_cut) <= _FLASH_RETURN_MAX_DIFF:
+            return None
+        if index - pending_cut >= lookahead:
+            cuts.append(pending_cut)
+            return None
+    return pending_cut
+
+
+def _prune_recent_frames(
+    recent_frames: dict[int, np.ndarray],
+    index: int,
+    pending_cut: int | None,
+    lookahead: int,
+) -> None:
+    keep_from = index - (lookahead + _WINDOW_WIDTH + 2)
+    if pending_cut is not None:
+        keep_from = min(keep_from, pending_cut - 1)
+    for old in [frame_index for frame_index in recent_frames if frame_index < keep_from]:
+        del recent_frames[old]
+
+
+def _mean_abs_diff(left: np.ndarray, right: np.ndarray) -> float:
+    return float(np.mean(np.abs(left.astype(np.int16) - right.astype(np.int16))))
 
 
 def scene_ranges(frame_count: int, cut_frames: list[int]) -> list[tuple[int, int]]:
