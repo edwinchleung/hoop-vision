@@ -331,6 +331,9 @@ export function LibraryIngestForm() {
   const nextSourceId = useRef(0);
   const activeIdRef = useRef(activeId);
   const sceneCutsKickoffRef = useRef<Set<number>>(new Set());
+  const [sceneCutsStartInflight, setSceneCutsStartInflight] = useState<number | null>(
+    null,
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [emptyFind, setEmptyFind] = useState(false);
   const [ingestJobId, setIngestJobId] = useState<string | null>(null);
@@ -504,7 +507,8 @@ export function LibraryIngestForm() {
     ingestActive ||
     proposeActive ||
     sceneCutsSlotBusy ||
-    sceneCutsActive;
+    sceneCutsActive ||
+    sceneCutsStartInflight !== null;
 
   const applyCompletedSceneCuts = (
     jobId: string,
@@ -659,9 +663,19 @@ export function LibraryIngestForm() {
     sceneCutsKickoffRef.current.add(sourceId);
     const file = activeSource.file;
 
+    queueMicrotask(() => {
+      if (!sceneCutsKickoffRef.current.has(sourceId)) {
+        return;
+      }
+      setSceneCutsStartInflight(sourceId);
+    });
+
     void startSceneCuts(file)
       .then((jobId) => {
         sceneCutsKickoffRef.current.delete(sourceId);
+        setSceneCutsStartInflight((current) =>
+          current === sourceId ? null : current,
+        );
         setSources((current) =>
           current.map((source) =>
             source.id === sourceId && source.sceneCutsJobId === null
@@ -675,6 +689,9 @@ export function LibraryIngestForm() {
       })
       .catch((error: unknown) => {
         sceneCutsKickoffRef.current.delete(sourceId);
+        setSceneCutsStartInflight((current) =>
+          current === sourceId ? null : current,
+        );
         if (activeIdRef.current !== sourceId) {
           return;
         }
@@ -1358,7 +1375,7 @@ export function LibraryIngestForm() {
         activeSource.scenes.length === 0 &&
         activeSource.sceneCutsJobId === null &&
         sceneCutsStartError === null &&
-        !workSlotBusy ? (
+        sceneCutsStartInflight !== activeSource.id ? (
           <StatusBanner tone="danger">
             Camera-cut scan did not start. Re-add the highlight or try again later.
           </StatusBanner>
