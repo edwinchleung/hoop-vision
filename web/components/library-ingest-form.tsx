@@ -329,7 +329,9 @@ export function LibraryIngestForm() {
   const [sources, setSources] = useState<HighlightSource[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const nextSourceId = useRef(0);
-  const sceneCutsStartInflight = useRef<number | null>(null);
+  const [sceneCutsStartInflight, setSceneCutsStartInflight] = useState<number | null>(
+    null,
+  );
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const [formError, setFormError] = useState<string | null>(null);
@@ -495,7 +497,8 @@ export function LibraryIngestForm() {
     proposeMutation.isPending ||
     ingestActive ||
     proposeActive ||
-    sceneCutsSlotBusy;
+    sceneCutsSlotBusy ||
+    sceneCutsStartInflight !== null;
 
   if (result && ingestJobId !== null && ingestJobId !== clearedIngestJobId) {
     setClearedIngestJobId(ingestJobId);
@@ -643,12 +646,12 @@ export function LibraryIngestForm() {
     if (workSlotBusy) {
       return;
     }
-    if (sceneCutsStartInflight.current !== null) {
+    if (sceneCutsStartInflight !== null) {
       return;
     }
 
     const sourceId = activeSource.id;
-    sceneCutsStartInflight.current = sourceId;
+    setSceneCutsStartInflight(sourceId);
     void startSceneCuts(activeSource.file)
       .then((jobId) => {
         setSources((current) =>
@@ -671,9 +674,9 @@ export function LibraryIngestForm() {
         setSceneCutsStartError(message);
       })
       .finally(() => {
-        if (sceneCutsStartInflight.current === sourceId) {
-          sceneCutsStartInflight.current = null;
-        }
+        setSceneCutsStartInflight((current) =>
+          current === sourceId ? null : current,
+        );
       });
   }, [
     activeSource?.id,
@@ -681,6 +684,7 @@ export function LibraryIngestForm() {
     activeSource?.sceneCutsJobId,
     activeSource?.file,
     workSlotBusy,
+    sceneCutsStartInflight,
   ]);
 
   const selectedRange =
@@ -1358,7 +1362,8 @@ export function LibraryIngestForm() {
         !sceneCutsActive &&
         activeSource.scenes.length === 0 &&
         activeSource.sceneCutsJobId === null &&
-        sceneCutsStartError === null ? (
+        sceneCutsStartError === null &&
+        sceneCutsStartInflight !== activeSource.id ? (
           <StatusBanner tone="danger">
             Camera-cut scan did not start. Re-add the highlight or try again later.
           </StatusBanner>
