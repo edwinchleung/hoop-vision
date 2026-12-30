@@ -467,6 +467,87 @@ def test_flash_then_one_return_then_similar_court_keeps_real_cut() -> None:
     assert scene_cut_frames(frames, fps=FPS) == [42]
 
 
+def test_two_frame_flash_then_similar_court_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_b = [_court_view(8, 38, 26) for _ in range(40)]
+    frames = scene_a + [flash, flash] + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [42]
+
+
+def test_two_frame_flash_then_dark_scene_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    dark = _solid_frames(40, 0, size=64)
+    frames = scene_a + [flash, flash] + dark
+    assert scene_cut_frames(frames, fps=FPS) == [42]
+
+
+def test_eight_frame_flash_then_similar_court_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_b = [_court_view(8, 38, 26) for _ in range(40)]
+    frames = scene_a + [flash] * 8 + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [48]
+
+
+def test_one_frame_flash_then_dark_scene_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    dark = _solid_frames(40, 0, size=64)
+    frames = scene_a + [flash] + dark
+    assert scene_cut_frames(frames, fps=FPS) == [41]
+
+
+def test_static_court_then_dark_scene_returns_highlight_boundary() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    dark = _solid_frames(40, 0, size=64)
+    assert scene_cut_frames(scene_a + dark, fps=FPS) == [40]
+
+
+def test_moving_flash_then_one_return_then_similar_court_keeps_real_cut() -> None:
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_a = [_court_view(i, 12, 24) for i in range(40)]
+    scene_b = [_court_view(8, 38, 26) for _ in range(40)]
+    frames = scene_a + [flash] + scene_a[-1:] + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [42]
+
+
+def test_two_frame_same_play_flash_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    frames = scene_a + [flash, flash] + scene_a
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_eight_frame_same_play_flash_produces_no_cuts() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    frames = scene_a + [flash] * 8 + scene_a
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_flash_then_similar_court_with_luma_mad_above_gate_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_b_frame = _court_view(8, 38, 26).copy()
+    scene_b_frame[:, :, 1] = np.clip(scene_b_frame[:, :, 1].astype(np.int16) + 4, 0, 255).astype(
+        np.uint8
+    )
+    scene_b = [scene_b_frame.copy() for _ in range(40)]
+    luma_mad = float(
+        np.mean(
+            np.abs(
+                cv2.cvtColor(scene_a[0], cv2.COLOR_BGR2GRAY).astype(np.int16)
+                - cv2.cvtColor(scene_b[0], cv2.COLOR_BGR2GRAY).astype(np.int16)
+            )
+        )
+    )
+    assert luma_mad > 3.5
+    frames = scene_a + [flash] + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [41]
+
+
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
     short = 10
     frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)
