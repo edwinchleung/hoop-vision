@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 
 function Table({ className, ...props }: TableProps) {
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div data-slot="table-container" className="relative w-full">
       <TablePrimitive
         data-slot="table"
         className={cn("w-full caption-bottom text-sm text-ink", className)}
