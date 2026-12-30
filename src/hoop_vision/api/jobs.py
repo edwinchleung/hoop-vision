@@ -1,4 +1,4 @@
-"""In-process single-flight upload, library ingest, and propose-clips jobs."""
+"""In-process single-flight upload, library ingest, propose-clips, and scene-cuts jobs."""
 
 from __future__ import annotations
 

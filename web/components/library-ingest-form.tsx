@@ -72,6 +72,8 @@ const EMPTY_PLAYER: PlayerFields = {
 const INPUT_CLASS =
   "min-h-10 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
+const SCENE_CUTS_BUSY_RETRY_MS = 2_000;
+
 const BUSY_CONFLICT =
   "Another upload or ingest is already running. Wait for it to finish.";
 
@@ -331,6 +333,8 @@ export function LibraryIngestForm() {
   const nextSourceId = useRef(0);
   const activeIdRef = useRef(activeId);
   const sceneCutsKickoffRef = useRef<Set<number>>(new Set());
+  const sceneCutsBusyRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sceneCutsRetryTick, setSceneCutsRetryTick] = useState(0);
   const [sceneCutsStartInflight, setSceneCutsStartInflight] = useState<number | null>(
     null,
   );
@@ -355,6 +359,14 @@ export function LibraryIngestForm() {
   useEffect(() => {
     activeIdRef.current = activeId;
   }, [activeId]);
+
+  useEffect(() => {
+    return () => {
+      if (sceneCutsBusyRetryRef.current !== null) {
+        clearTimeout(sceneCutsBusyRetryRef.current);
+      }
+    };
+  }, []);
 
   const statusQuery = useQuery({
     queryKey: ["settings-status"],
@@ -697,9 +709,19 @@ export function LibraryIngestForm() {
         }
         const message =
           error instanceof Error ? error.message : "Camera-cut scan failed";
+        if (message === BUSY_CONFLICT) {
+          if (sceneCutsBusyRetryRef.current !== null) {
+            clearTimeout(sceneCutsBusyRetryRef.current);
+          }
+          sceneCutsBusyRetryRef.current = setTimeout(() => {
+            sceneCutsBusyRetryRef.current = null;
+            setSceneCutsRetryTick((tick) => tick + 1);
+          }, SCENE_CUTS_BUSY_RETRY_MS);
+          return;
+        }
         setSceneCutsStartError(message);
       });
-  }, [activeSource, workSlotBusy, sceneCutsStartError]);
+  }, [activeSource, workSlotBusy, sceneCutsStartError, sceneCutsRetryTick]);
 
   const selectedRange =
     activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??

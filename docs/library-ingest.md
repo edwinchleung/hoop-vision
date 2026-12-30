@@ -69,7 +69,7 @@ Web flow:
 3. Adjust proposed ranges, or add a clip by hand. Click the shooter on a frame inside every kept range. Jersey number and team color stay optional per clip.
 4. **Ingest clips** posts `POST /library/ingest` with one source file and a `ranges` JSON array. The job cuts each kept range, remaps `click_frame` into the trimmed clip, writes one inbox pair per range, and runs inbox ingest.
 
-Invalid input returns `400`. Propose and ingest share one work slot with Creator uploads, so a submit while either is running returns `409`.
+Invalid input returns `400`. Camera-cut scans, propose, and ingest share one work slot with Creator uploads, so a submit while another job holds the slot returns `409`.
 
 When a stem is already taken, the job adds a numeric suffix. Each web submit runs ingest over the whole inbox, so other pending or failed inbox clips can be processed too, and earlier clips can appear as `skipped`. The page polls `GET /library/ingest/{job_id}` and shows the per-clip outcomes.
 

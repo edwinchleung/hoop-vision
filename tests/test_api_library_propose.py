@@ -187,6 +187,7 @@ def _post_scene_cuts(client: TestClient, video: bytes, filename: str = "highligh
 
 
 def test_fixture_scene_cuts_returns_whole_source_scene(client: TestClient, tmp_path: Path) -> None:
+    """Fixture scene-cuts returns one scene spanning the whole clip."""
     video = _tiny_mp4_bytes(tmp_path, frame_count=8)
     response = _post_scene_cuts(client, video)
     assert response.status_code == 202
@@ -201,6 +202,7 @@ def test_fixture_scene_cuts_returns_whole_source_scene(client: TestClient, tmp_p
 def test_fixture_scene_cuts_returns_no_scenes_when_too_short(
     client: TestClient, tmp_path: Path
 ) -> None:
+    """Fixture scene-cuts returns no scenes when the clip has fewer than 3 frames."""
     video = _tiny_mp4_bytes(tmp_path, frame_count=2)
     response = _post_scene_cuts(client, video)
     assert response.status_code == 202
@@ -221,6 +223,7 @@ def test_click_outside_scene_returns_400(client: TestClient, tmp_path: Path) -> 
 def test_scene_cuts_conflicts_with_running_upload(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Scene-cuts returns 409 while a Creator upload holds the work slot."""
     held, started, release = _held(process_upload)
     monkeypatch.setattr("hoop_vision.api.jobs.process_upload", held)
     upload = client.post("/uploads", files={"file": ("creator.mp4", b"fixture", "video/mp4")})
@@ -240,6 +243,7 @@ def test_scene_cuts_conflicts_with_running_upload(
 
 
 def test_scene_cuts_routes_precede_player_route(client: TestClient) -> None:
+    """Scene-cuts routes are registered before GET /library/{player_id}."""
     paths = [getattr(route, "path", "") for route in client.app.routes]
     player_index = paths.index("/library/{player_id}")
     assert paths.index("/library/scene-cuts") < player_index
@@ -248,4 +252,5 @@ def test_scene_cuts_routes_precede_player_route(client: TestClient) -> None:
 
 
 def test_unknown_scene_cuts_job_returns_404(client: TestClient) -> None:
+    """An unknown scene-cuts job id is not found."""
     assert client.get("/library/scene-cuts/missing").status_code == 404
