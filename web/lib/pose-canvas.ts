@@ -114,11 +114,11 @@ export function drawPoseFrame(
   size: number,
   minScore = DEFAULT_MIN_SCORE,
 ): void {
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, size, size);
 
   const strokeScale = poseStrokeScale(size);
-  ctx.strokeStyle = "#C2410C";
+  ctx.strokeStyle = "#BDBDBD";
   ctx.lineWidth = 2 * strokeScale;
   for (const [start, end] of COCO17_EDGES) {
     if ((scores[start] ?? 0) < minScore || (scores[end] ?? 0) < minScore) {
@@ -135,7 +135,7 @@ export function drawPoseFrame(
     ctx.stroke();
   }
 
-  ctx.fillStyle = "#C2410C";
+  ctx.fillStyle = "#FFFFFF";
   const jointRadius = poseJointRadius(size);
   for (let index = 0; index < joints.length; index += 1) {
     if ((scores[index] ?? 0) < minScore) {

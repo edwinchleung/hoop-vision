@@ -7,7 +7,6 @@ import { LibraryIngestForm } from "@/components/library-ingest-form";
 import { PageFrame } from "@/components/page-frame";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { Surface } from "@/components/ui/surface";
 import { fetchLibraryList } from "@/lib/client-api";
 
 export function LibraryBrowser() {
@@ -61,21 +60,19 @@ export function LibraryBrowser() {
       {libraryQuery.isSuccess &&
       !libraryQuery.data.missing &&
       libraryQuery.data.players.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2">
+        <ul className="divide-y divide-line border-y border-line">
           {libraryQuery.data.players.map((player) => (
             <li key={player.player_id}>
               <Link
                 href={`/library/${player.player_id}`}
-                className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex flex-col gap-1 py-4 outline-none hover:text-silver focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <Surface className="transition-colors hover:border-accent/40">
-                  <p className="text-lg font-semibold text-ink">
-                    {player.player_name}
-                  </p>
-                  <p className="mt-1 font-mono text-sm text-muted">
-                    {player.player_id}
-                  </p>
-                </Surface>
+                <p className="text-lg font-normal text-ink">
+                  {player.player_name}
+                </p>
+                <p className="font-mono text-sm text-saffron">
+                  {player.player_id}
+                </p>
               </Link>
             </li>
           ))}

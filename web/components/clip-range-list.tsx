@@ -59,7 +59,7 @@ export function ClipRangeList({
                   }}
                   className={cn(
                     "flex min-h-10 w-full flex-col items-start gap-1 px-3 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent",
-                    selected ? "bg-accent/10 text-ink" : "bg-surface text-ink hover:bg-canvas",
+                    selected ? "bg-accent/10 text-ink" : "bg-canvas text-ink hover:bg-surface",
                   )}
                 >
                   <span className="font-medium">

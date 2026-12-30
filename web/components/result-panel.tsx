@@ -33,7 +33,7 @@ export function ResultPanel({ result }: { result: UploadResult }) {
       <section aria-labelledby="composite-heading">
         <h2
           id="composite-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-muted"
+          className="text-sm font-semibold uppercase tracking-wide text-saffron"
         >
           Composite match
         </h2>
@@ -54,7 +54,7 @@ export function ResultPanel({ result }: { result: UploadResult }) {
       <section aria-labelledby="coaching-heading">
         <h2
           id="coaching-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-muted"
+          className="text-sm font-semibold uppercase tracking-wide text-saffron"
         >
           Coaching notes
         </h2>
@@ -68,15 +68,15 @@ export function ResultPanel({ result }: { result: UploadResult }) {
       <section aria-labelledby="deltas-heading">
         <h2
           id="deltas-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-muted"
+          className="text-sm font-semibold uppercase tracking-wide text-saffron"
         >
           Numeric deltas
         </h2>
-        <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <dl className="mt-3 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
           {DELTA_FIELDS.map(({ key, label }) => (
             <div
               key={key}
-              className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2"
+              className="flex items-center justify-between border-b border-line py-2"
             >
               <dt className="text-sm text-muted">{label}</dt>
               <dd className="font-mono text-sm tabular-nums text-ink">

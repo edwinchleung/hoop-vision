@@ -145,7 +145,7 @@ export function CatalogDataTable({ rows }: { rows: CatalogRow[] }) {
   const headers = table.getHeaderGroups()[0]?.headers ?? [];
 
   return (
-    <div className="mt-6 overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="mt-6 overflow-hidden border border-line bg-canvas">
       <Table
         aria-label="Shot catalog"
         size="sm"

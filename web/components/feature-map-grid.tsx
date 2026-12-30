@@ -31,7 +31,7 @@ export function FeatureMapGrid({
   if (entries.length === 0) {
     return (
       <section>
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-saffron">
           {title}
         </h2>
         <p className="mt-2 text-sm text-muted">No features recorded.</p>
@@ -43,11 +43,11 @@ export function FeatureMapGrid({
     <section aria-labelledby={`${title}-heading`}>
       <h2
         id={`${title}-heading`}
-        className="text-sm font-semibold uppercase tracking-wide text-muted"
+        className="text-sm font-semibold uppercase tracking-wide text-saffron"
       >
         {title}
       </h2>
-      <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="mt-3 overflow-hidden border border-line bg-canvas">
         <Table aria-label={title} size="sm">
           <TableHeader>
             <TableColumn isRowHeader>Feature</TableColumn>

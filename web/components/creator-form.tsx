@@ -12,7 +12,6 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { Surface } from "@/components/ui/surface";
 import {
   jobNeedsLockClick,
   UploadJobSchema,
@@ -258,7 +257,7 @@ export function CreatorForm() {
               event.preventDefault();
             }}
             onDrop={onDrop}
-            className="relative overflow-hidden rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
+            className="relative overflow-hidden border border-dashed border-line bg-canvas px-6 py-12 text-center"
           >
             {file ? null : <ParticleField />}
             <label className="relative z-10 flex cursor-pointer flex-col items-center gap-2">
@@ -359,7 +358,7 @@ export function CreatorForm() {
           </Button>
         </div>
       ) : (
-        <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-medium text-ink">
               {file?.name ?? "Processed clip"}
@@ -376,7 +375,7 @@ export function CreatorForm() {
           >
             New clip
           </Button>
-        </Surface>
+        </div>
       )}
 
       {showProgress && activeJob ? (

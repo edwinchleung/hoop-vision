@@ -12,7 +12,6 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { Surface } from "@/components/ui/surface";
 import type { NaturalPoint } from "@/lib/click-map";
 import {
   addClipRange,
@@ -770,6 +769,11 @@ export function LibraryIngestForm() {
   const displayedClick = selectedRange
     ? selectedRange.click
     : (activeSource?.sceneClick ?? null);
+  const findShotsIsCurrentStep =
+    Boolean(activeSource) &&
+    activeSource?.selectedSceneIndex !== null &&
+    Boolean(activeSource?.sceneClick) &&
+    (activeSource?.ranges.length ?? 0) === 0;
 
   const updateSource = (id: number, patch: Partial<HighlightSource>) => {
     setSources((current) =>
@@ -1046,10 +1050,10 @@ export function LibraryIngestForm() {
   };
 
   return (
-    <Surface className="mb-8 space-y-6 sm:p-6">
+    <div className="mb-8 space-y-6 border-b border-line pb-8">
       <section aria-labelledby="add-clips-heading" className="space-y-6">
         <div>
-          <h2 id="add-clips-heading" className="text-lg font-semibold text-ink">
+          <h2 id="add-clips-heading" className="text-lg font-normal text-ink">
             Add clips
           </h2>
           <p className="mt-1 text-sm text-muted">
@@ -1169,8 +1173,8 @@ export function LibraryIngestForm() {
                         className={cn(
                           "min-h-10 rounded-lg border px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent",
                           source.id === activeSource.id
-                            ? "border-accent bg-accent text-white"
-                            : "border-line bg-surface text-ink hover:bg-canvas",
+                            ? "border-ink bg-transparent text-ink"
+                            : "border-line bg-transparent text-muted hover:text-ink",
                         )}
                       >
                         {source.file.name}
@@ -1262,7 +1266,7 @@ export function LibraryIngestForm() {
                             : "Click the shooter inside the selected scene, then find shots."}
                     </p>
                     <Button
-                      variant="secondary"
+                      variant={findShotsIsCurrentStep ? "primary" : "secondary"}
                       className="w-full sm:w-auto"
                       disabled={
                         busy ||
@@ -1386,6 +1390,7 @@ export function LibraryIngestForm() {
 
           <Button
             type="submit"
+            variant={findShotsIsCurrentStep ? "secondary" : "primary"}
             disabled={!activeSource || busy}
             className="w-full sm:w-auto"
           >
@@ -1489,6 +1494,6 @@ export function LibraryIngestForm() {
         ) : null}
         {result ? <IngestOutcomes result={result} /> : null}
       </section>
-    </Surface>
+    </div>
   );
 }

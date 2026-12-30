@@ -166,7 +166,7 @@ export function ClipVideoStage({
         />
         {marker ? (
           <span
-            className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-accent/30 shadow"
+            className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-accent/30"
             style={{
               left: `${marker.leftPercent}%`,
               top: `${marker.topPercent}%`,

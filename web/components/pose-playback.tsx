@@ -175,7 +175,7 @@ export function PosePlayback(props: PosePlaybackProps) {
       ref={sectionRef}
       tabIndex={0}
       aria-label={single ? "Pose playback" : "Dual pose playback"}
-      className="rounded-xl border border-line bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="border-y border-line py-4 outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-ink">
@@ -223,6 +223,7 @@ export function PosePlayback(props: PosePlaybackProps) {
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button
+          variant="secondary"
           onClick={() => {
             setPlaying((value) => !value);
           }}
@@ -324,11 +325,11 @@ function PlaybackPane({
           ref={canvasRef}
           width={canvasSize}
           height={canvasSize}
-          className="aspect-square w-full rounded-lg border border-line bg-surface"
+          className="aspect-square w-full border border-line bg-canvas"
           aria-label={`${label} pose frame`}
         />
       </div>
-      <figcaption className="text-xs font-medium uppercase tracking-wide text-muted">
+      <figcaption className="text-xs font-medium uppercase tracking-wide text-saffron">
         {label}
       </figcaption>
     </figure>

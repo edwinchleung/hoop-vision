@@ -40,7 +40,7 @@ export function LibraryPlayerDetail({ playerId }: { playerId: string }) {
         />
         <Link
           href="/library"
-          className="inline-block text-sm text-accent hover:underline"
+          className="inline-block text-sm text-saffron hover:underline"
         >
           Back to Library
         </Link>
@@ -59,7 +59,7 @@ export function LibraryPlayerDetail({ playerId }: { playerId: string }) {
   return (
     <PageFrame>
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link href="/library" className="text-accent hover:underline">
+        <Link href="/library" className="text-saffron hover:underline">
           Library
         </Link>
         <span className="mx-2">/</span>
@@ -75,7 +75,7 @@ export function LibraryPlayerDetail({ playerId }: { playerId: string }) {
           Latest catalog shot:{" "}
           <Link
             href={`/history/${player.latest_shot_id}/${player.latest_run_id}`}
-            className="font-mono text-accent hover:underline"
+            className="font-mono text-saffron hover:underline"
           >
             {player.latest_shot_id} / {player.latest_run_id}
           </Link>

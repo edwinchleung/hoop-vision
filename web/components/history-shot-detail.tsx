@@ -9,7 +9,6 @@ import { PageFrame } from "@/components/page-frame";
 import { PosePlayback } from "@/components/pose-playback";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
-import { Surface } from "@/components/ui/surface";
 import {
   fetchPose,
   fetchShotDetail,
@@ -65,7 +64,7 @@ export function HistoryShotDetail({
         />
         <Link
           href="/history"
-          className="inline-block text-sm text-accent hover:underline"
+          className="inline-block text-sm text-saffron hover:underline"
         >
           Back to History
         </Link>
@@ -84,7 +83,7 @@ export function HistoryShotDetail({
   return (
     <PageFrame>
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link href="/history" className="text-accent hover:underline">
+        <Link href="/history" className="text-saffron hover:underline">
           History
         </Link>
         <span className="mx-2">/</span>
@@ -101,7 +100,7 @@ export function HistoryShotDetail({
         <section aria-labelledby="match-heading" className="mt-8">
           <h2
             id="match-heading"
-            className="text-sm font-semibold uppercase tracking-wide text-muted"
+            className="text-sm font-semibold uppercase tracking-wide text-saffron"
           >
             Match
           </h2>
@@ -122,7 +121,7 @@ export function HistoryShotDetail({
               <section aria-labelledby="coaching-heading" className="mt-6">
                 <h3
                   id="coaching-heading"
-                  className="text-sm font-semibold uppercase tracking-wide text-muted"
+                  className="text-sm font-semibold uppercase tracking-wide text-saffron"
                 >
                   Coaching notes
                 </h3>
@@ -135,15 +134,15 @@ export function HistoryShotDetail({
               <section aria-labelledby="deltas-heading" className="mt-6">
                 <h3
                   id="deltas-heading"
-                  className="text-sm font-semibold uppercase tracking-wide text-muted"
+                  className="text-sm font-semibold uppercase tracking-wide text-saffron"
                 >
                   Numeric deltas
                 </h3>
-                <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <dl className="mt-3 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
                   {DELTA_FIELDS.map(({ key, label }) => (
                     <div
                       key={key}
-                      className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2"
+                      className="flex items-center justify-between border-b border-line py-2"
                     >
                       <dt className="text-sm text-muted">{label}</dt>
                       <dd className="font-mono text-sm tabular-nums text-ink">
@@ -202,37 +201,35 @@ function MetaPanel({ detail }: { detail: ShotDetail }) {
       : "—";
 
   return (
-    <Surface className="mt-2">
-      <section aria-labelledby="meta-heading">
-        <h2
-          id="meta-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-muted"
-        >
-          Metadata
-        </h2>
-        <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-          <MetaItem label="Source" value={detail.source_type} />
-          <MetaItem label="Player" value={detail.player_name ?? "—"} />
-          <MetaItem label="FPS" value={detail.fps.toFixed(2)} />
-          <MetaItem label="Frames" value={String(detail.frame_count)} />
-          <MetaItem label="Pipeline" value={detail.pipeline_version} />
-          <MetaItem label="Created" value={detail.created_at} />
-          <div>
-            <dt className="text-muted">Quality flags</dt>
-            <dd className="mt-1 flex flex-wrap gap-1 font-mono text-ink">
-              {detail.quality_flags.length > 0
-                ? detail.quality_flags.map((flag) => (
-                    <Badge key={flag} variant="outline">
-                      {flag}
-                    </Badge>
-                  ))
-                : "—"}
-            </dd>
-          </div>
-          <MetaItem label="Labels" value={labelText} className="sm:col-span-2" />
-        </dl>
-      </section>
-    </Surface>
+    <section aria-labelledby="meta-heading" className="mt-2 border-y border-line py-4">
+      <h2
+        id="meta-heading"
+        className="text-sm font-semibold uppercase tracking-wide text-saffron"
+      >
+        Metadata
+      </h2>
+      <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        <MetaItem label="Source" value={detail.source_type} />
+        <MetaItem label="Player" value={detail.player_name ?? "—"} />
+        <MetaItem label="FPS" value={detail.fps.toFixed(2)} />
+        <MetaItem label="Frames" value={String(detail.frame_count)} />
+        <MetaItem label="Pipeline" value={detail.pipeline_version} />
+        <MetaItem label="Created" value={detail.created_at} />
+        <div>
+          <dt className="text-muted">Quality flags</dt>
+          <dd className="mt-1 flex flex-wrap gap-1 font-mono text-ink">
+            {detail.quality_flags.length > 0
+              ? detail.quality_flags.map((flag) => (
+                  <Badge key={flag} variant="outline">
+                    {flag}
+                  </Badge>
+                ))
+              : "—"}
+          </dd>
+        </div>
+        <MetaItem label="Labels" value={labelText} className="sm:col-span-2" />
+      </dl>
+    </section>
   );
 }
 

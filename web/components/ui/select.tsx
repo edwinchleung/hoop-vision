@@ -149,7 +149,7 @@ function SelectPopover({
       offset={offset}
       crossOffset={crossOffset}
       className={cn(
-        "relative isolate z-50 w-(--trigger-width) min-w-36 origin-(--trigger-anchor-point) overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-md **:data-[slot$=-item]:data-focused:bg-accent/15",
+        "relative isolate z-50 w-(--trigger-width) min-w-36 origin-(--trigger-anchor-point) overflow-hidden rounded-lg border border-line bg-surface text-ink **:data-[slot$=-item]:data-focused:bg-accent/15",
         className,
       )}
       {...props}

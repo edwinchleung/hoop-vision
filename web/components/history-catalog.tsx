@@ -15,7 +15,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Surface } from "@/components/ui/surface";
 import { fetchCatalog } from "@/lib/client-api";
 import {
   collectQualityFlags,
@@ -65,7 +64,7 @@ export function HistoryCatalog() {
         description="Browse processed shots, runs, and quality flags from the catalog."
       />
 
-      <Surface className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+      <div className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:flex-wrap sm:items-end">
         <Field id="history-source" label="Source type" className="min-w-[10rem] flex-1">
           <Select
             className="w-full"
@@ -130,7 +129,7 @@ export function HistoryCatalog() {
             </SelectContent>
           </Select>
         </Field>
-      </Surface>
+      </div>
 
       {catalogQuery.isLoading ? (
         <p className="mt-8 text-sm text-muted" role="status">
@@ -146,7 +145,7 @@ export function HistoryCatalog() {
 
       {catalogQuery.isSuccess && rows.length === 0 ? (
         <div
-          className="mt-8 rounded-xl border border-dashed border-line bg-surface px-6 py-12 text-center"
+          className="mt-8 border border-dashed border-line bg-canvas px-6 py-12 text-center"
           role="status"
         >
           <p className="text-base font-medium text-ink">

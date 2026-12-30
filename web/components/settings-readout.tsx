@@ -98,7 +98,7 @@ export function SettingsReadout() {
       ) : null}
 
       {statusQuery.isSuccess ? (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="overflow-hidden border border-line bg-canvas">
           <Table aria-label="Runtime settings" size="sm">
             <TableHeader>
               <TableColumn isRowHeader>Setting</TableColumn>
