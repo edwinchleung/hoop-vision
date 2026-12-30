@@ -1,11 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { CatalogDataTable } from "@/components/application/data-table/data-table";
 import { PageFrame } from "@/components/page-frame";
-import { Badge } from "@/components/ui/badge";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -17,15 +16,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { fetchCatalog } from "@/lib/client-api";
 import {
   collectQualityFlags,
@@ -169,64 +159,7 @@ export function HistoryCatalog() {
         </div>
       ) : null}
 
-      {rows.length > 0 ? (
-        <div className="mt-6 max-h-[70vh] overflow-auto rounded-xl border border-line bg-surface">
-          <Table aria-label="Shot catalog">
-            <TableHeader className="sticky top-0 z-10 bg-surface">
-              <TableHead isRowHeader>Shot</TableHead>
-              <TableHead>Run</TableHead>
-              <TableHead>Source</TableHead>
-              <TableHead>Player</TableHead>
-              <TableHead>Quality flags</TableHead>
-              <TableHead>Created</TableHead>
-              <TableHead>Pipeline</TableHead>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={`${row.shot_id}:${row.run_id}`}>
-                  <TableCell className="font-mono text-xs">
-                    <Link
-                      href={`/history/${row.shot_id}/${row.run_id}`}
-                      className="text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      {row.shot_id}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted">
-                    <TooltipTrigger>
-                      <span>{row.run_id}</span>
-                      <Tooltip>Run {row.run_id}</Tooltip>
-                    </TooltipTrigger>
-                  </TableCell>
-                  <TableCell className="text-ink">{row.source_type}</TableCell>
-                  <TableCell className="text-ink">
-                    {row.player_name ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted">
-                    {row.quality_flags.length > 0 ? (
-                      <span className="flex flex-wrap gap-1">
-                        {row.quality_flags.map((flag) => (
-                          <Badge key={flag} variant="outline">
-                            {flag}
-                          </Badge>
-                        ))}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted">
-                    {row.created_at}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted">
-                    {row.pipeline_version}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : null}
+      {rows.length > 0 ? <CatalogDataTable rows={rows} /> : null}
     </PageFrame>
   );
 }

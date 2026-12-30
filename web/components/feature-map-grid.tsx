@@ -1,3 +1,12 @@
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableColumn,
+  TableHeader,
+  TableRow,
+} from "@/components/base/table/table";
+
 function formatFeatureValue(value: unknown): string {
   if (typeof value === "number") {
     return value.toFixed(3);
@@ -38,19 +47,24 @@ export function FeatureMapGrid({
       >
         {title}
       </h2>
-      <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {entries.map(([key, value]) => (
-          <div
-            key={key}
-            className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2"
-          >
-            <dt className="text-sm text-muted">{key}</dt>
-            <dd className="font-mono text-sm tabular-nums text-ink">
-              {formatFeatureValue(value)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface">
+        <Table aria-label={title} size="sm">
+          <TableHeader>
+            <TableColumn isRowHeader>Feature</TableColumn>
+            <TableColumn>Value</TableColumn>
+          </TableHeader>
+          <TableBody>
+            {entries.map(([key, value]) => (
+              <TableRow key={key} id={key}>
+                <TableCell className="text-sm text-muted">{key}</TableCell>
+                <TableCell className="font-mono text-sm tabular-nums text-ink">
+                  {formatFeatureValue(value)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   );
 }

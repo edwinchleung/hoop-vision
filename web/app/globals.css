@@ -123,3 +123,44 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+/* BoardUI table primitive, restyled to Dala tokens. */
+.bui-table {
+  @apply w-full border-collapse text-start text-sm text-ink;
+}
+.bui-table th {
+  @apply sticky top-0 z-10 px-3 py-2.5 text-start align-middle text-xs font-semibold tracking-wide whitespace-nowrap text-muted uppercase outline-none;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.bui-table td {
+  @apply px-3 py-2.5 align-middle text-ink outline-none;
+}
+.bui-table tbody tr:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.bui-table tbody tr {
+  @apply transition-colors duration-150;
+}
+.bui-table tbody tr:hover {
+  background-color: var(--canvas);
+}
+.bui-table tbody tr[data-focus-visible] {
+  @apply ring-2 ring-inset ring-accent;
+}
+.bui-table.bui-table-sm th,
+.bui-table.bui-table-sm td {
+  @apply px-2.5 py-1.5;
+}
+.bui-table-scroller {
+  overscroll-behavior-x: contain;
+}
+[data-overflow] > .bui-table-scroller {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--bui-table-fade-left, 0px),
+    #000 calc(100% - var(--bui-table-fade-right, 0px)),
+    transparent
+  );
+}
