@@ -334,7 +334,11 @@ export function LibraryIngestForm() {
   const activeIdRef = useRef(activeId);
   const sceneCutsKickoffRef = useRef<Set<number>>(new Set());
   const sceneCutsBusyRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sceneCutsBusyRetryIdRef = useRef<number | null>(null);
   const [sceneCutsRetryTick, setSceneCutsRetryTick] = useState(0);
+  const [sceneCutsBusyRetryId, setSceneCutsBusyRetryId] = useState<number | null>(
+    null,
+  );
   const [sceneCutsStartInflight, setSceneCutsStartInflight] = useState<number | null>(
     null,
   );
@@ -361,12 +365,20 @@ export function LibraryIngestForm() {
   }, [activeId]);
 
   useEffect(() => {
+    const kickoffIds = sceneCutsKickoffRef.current;
     return () => {
       if (sceneCutsBusyRetryRef.current !== null) {
         clearTimeout(sceneCutsBusyRetryRef.current);
+        sceneCutsBusyRetryRef.current = null;
+      }
+      const pendingId = sceneCutsBusyRetryIdRef.current;
+      if (pendingId !== null) {
+        kickoffIds.delete(pendingId);
+        sceneCutsBusyRetryIdRef.current = null;
+        setSceneCutsBusyRetryId(null);
       }
     };
-  }, []);
+  }, [activeId]);
 
   const statusQuery = useQuery({
     queryKey: ["settings-status"],
@@ -667,20 +679,17 @@ export function LibraryIngestForm() {
     if (workSlotBusy) {
       return;
     }
+    if (sceneCutsBusyRetryId !== null) {
+      return;
+    }
 
     const sourceId = activeSource.id;
     if (sceneCutsKickoffRef.current.has(sourceId)) {
       return;
     }
     sceneCutsKickoffRef.current.add(sourceId);
+    setSceneCutsStartInflight(sourceId);
     const file = activeSource.file;
-
-    queueMicrotask(() => {
-      if (!sceneCutsKickoffRef.current.has(sourceId)) {
-        return;
-      }
-      setSceneCutsStartInflight(sourceId);
-    });
 
     void startSceneCuts(file)
       .then((jobId) => {
@@ -700,28 +709,47 @@ export function LibraryIngestForm() {
         }
       })
       .catch((error: unknown) => {
-        sceneCutsKickoffRef.current.delete(sourceId);
+        const message =
+          error instanceof Error ? error.message : "Camera-cut scan failed";
+        if (message === BUSY_CONFLICT) {
+          setSceneCutsStartInflight((current) =>
+            current === sourceId ? null : current,
+          );
+          if (activeIdRef.current !== sourceId) {
+            sceneCutsKickoffRef.current.delete(sourceId);
+            return;
+          }
+          sceneCutsBusyRetryIdRef.current = sourceId;
+          setSceneCutsBusyRetryId(sourceId);
+          if (sceneCutsBusyRetryRef.current !== null) {
+            clearTimeout(sceneCutsBusyRetryRef.current);
+          }
+          sceneCutsBusyRetryRef.current = setTimeout(() => {
+            sceneCutsBusyRetryRef.current = null;
+            sceneCutsBusyRetryIdRef.current = null;
+            sceneCutsKickoffRef.current.delete(sourceId);
+            setSceneCutsBusyRetryId((current) =>
+              current === sourceId ? null : current,
+            );
+            setSceneCutsRetryTick((tick) => tick + 1);
+          }, SCENE_CUTS_BUSY_RETRY_MS);
+          return;
+        }
         setSceneCutsStartInflight((current) =>
           current === sourceId ? null : current,
         );
         if (activeIdRef.current !== sourceId) {
           return;
         }
-        const message =
-          error instanceof Error ? error.message : "Camera-cut scan failed";
-        if (message === BUSY_CONFLICT) {
-          if (sceneCutsBusyRetryRef.current !== null) {
-            clearTimeout(sceneCutsBusyRetryRef.current);
-          }
-          sceneCutsBusyRetryRef.current = setTimeout(() => {
-            sceneCutsBusyRetryRef.current = null;
-            setSceneCutsRetryTick((tick) => tick + 1);
-          }, SCENE_CUTS_BUSY_RETRY_MS);
-          return;
-        }
         setSceneCutsStartError(message);
       });
-  }, [activeSource, workSlotBusy, sceneCutsStartError, sceneCutsRetryTick]);
+  }, [
+    activeSource,
+    workSlotBusy,
+    sceneCutsStartError,
+    sceneCutsRetryTick,
+    sceneCutsBusyRetryId,
+  ]);
 
   const selectedRange =
     activeSource?.ranges.find((range) => range.id === activeSource.selectedRangeId) ??
@@ -1397,7 +1425,27 @@ export function LibraryIngestForm() {
         activeSource.scenes.length === 0 &&
         activeSource.sceneCutsJobId === null &&
         sceneCutsStartError === null &&
-        sceneCutsStartInflight !== activeSource.id ? (
+        (workSlotBusy ||
+          sceneCutsStartInflight === activeSource.id ||
+          sceneCutsBusyRetryId === activeSource.id) ? (
+          <StatusBanner tone="info">
+            {sceneCutsStartInflight === activeSource.id
+              ? "Starting camera-cut scan…"
+              : sceneCutsBusyRetryId === activeSource.id
+                ? "Waiting to retry camera-cut scan…"
+                : "Waiting for the current job to finish…"}
+          </StatusBanner>
+        ) : null}
+        {timingReady &&
+        activeSource &&
+        activeSource.timing.status === "ready" &&
+        !sceneCutsActive &&
+        activeSource.scenes.length === 0 &&
+        activeSource.sceneCutsJobId === null &&
+        sceneCutsStartError === null &&
+        !workSlotBusy &&
+        sceneCutsStartInflight !== activeSource.id &&
+        sceneCutsBusyRetryId !== activeSource.id ? (
           <StatusBanner tone="danger">
             Camera-cut scan did not start. Re-add the highlight or try again later.
           </StatusBanner>

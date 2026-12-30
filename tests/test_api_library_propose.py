@@ -215,6 +215,7 @@ def test_fixture_scene_cuts_returns_no_scenes_when_too_short(
 
 
 def test_click_outside_scene_returns_400(client: TestClient, tmp_path: Path) -> None:
+    """Propose returns 400 when the click frame is outside the requested scene."""
     video = _tiny_mp4_bytes(tmp_path, frame_count=8)
     response = _post_propose(client, video, click_frame="2", scene_start="4", scene_end="7")
     assert response.status_code == 400

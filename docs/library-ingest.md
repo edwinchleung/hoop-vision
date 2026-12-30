@@ -60,7 +60,7 @@ Shared fields follow the sidecar rules above, except the web form does not take 
 - **Source URL** or **Provenance**: fill at least one.
 - **Source type** (`broadcast` or `phone`) and **Shooting side** (`right` or `left`).
 
-The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 40 minutes are rejected. Timing, Find shots, range cuts, and ingest decode the highlight by streaming frames instead of loading the full clip into memory.
+The CLI still reads `player_id` from each sidecar and inbox folder. Source highlights longer than 40 minutes are rejected. Timing, the camera-cut scan, Find shots, range cuts, and ingest decode the highlight by streaming frames instead of loading the full clip into memory.
 
 Web flow:
 
