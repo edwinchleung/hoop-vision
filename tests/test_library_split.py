@@ -176,6 +176,23 @@ def _moving_similar_court_frames(
     return scene_a + scene_b
 
 
+def _continuing_shot_frames(count: int, size: int = 128) -> list[np.ndarray]:
+    """Same broadcast play with textured players drifting in mixed directions."""
+    textures = [
+        np.random.default_rng(seed).integers(20, 230, size=(28, 20, 3), dtype=np.uint8)
+        for seed in (2, 3, 4)
+    ]
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        frame = _court_view(0, 16, 40, size=size).copy()
+        frame[6:34, 2 + index : 22 + index] = textures[0]
+        frame[size - 32 : size - 4, size - 22 - index : size - 2 - index] = textures[1]
+        x3 = 40 + index // 2
+        frame[48:76, x3 : x3 + 20] = textures[2]
+        frames.append(frame)
+    return frames
+
+
 def _wide_frames(frames: list[np.ndarray], width: int = WIDE_FRAME_WIDTH) -> list[np.ndarray]:
     """Nearest-neighbor scale frames so analysis downscale has to run."""
     wide: list[np.ndarray] = []
@@ -384,6 +401,31 @@ def test_wide_pan_camera_flash_produces_no_cuts(flash_len: int) -> None:
     frames = _wide_frames(_pan_flash_frames(flash_len))
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_continuing_shot_tiny_spike_produces_no_cuts() -> None:
+    frames = _continuing_shot_frames(72)
+    noise = np.random.default_rng(9).integers(-32, 33, size=frames[36].shape, dtype=np.int16)
+    frames[36] = np.clip(frames[36].astype(np.int16) + noise, 0, 255).astype(np.uint8)
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_moving_shot_flash_produces_no_cuts_when_frames_drift() -> None:
+    frames = _continuing_shot_frames(72)
+    frames[36] = np.clip(frames[36].astype(np.int16) + 75, 0, 255).astype(np.uint8)
+    assert scene_cut_frames(frames, fps=FPS) == []
+    drifted = _continuing_shot_frames(72)
+    pre_cut = drifted[35].astype(np.int16)
+    later = drifted[38].astype(np.int16)
+    assert float(np.mean(np.abs(later - pre_cut))) > 5.0
+
+
+def test_flash_then_highlight_cut_keeps_real_cut() -> None:
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    scene_b = [_court_view(8, 38, 26) for _ in range(40)]
+    frames = scene_a + [flash] + scene_a[:7] + scene_b
+    assert scene_cut_frames(frames, fps=FPS) == [48]
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
