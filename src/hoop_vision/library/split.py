@@ -25,6 +25,7 @@ _MIN_CONTENT_VAL = 5.0
 _WINDOW_WIDTH = 2
 _CONTENT_WEIGHTS = ContentDetector.Components(1.0, 1.0, 1.0, 1.0)
 _STATIC_SCENE_MAX_DIFF = 5.0
+_PAN_PROFILE_STABLE_DIFF = 1.0
 _MAX_SCENE_SHIFT = 8
 
 
@@ -91,13 +92,14 @@ def _settle_pending_cut(
     if pre_cut is None:
         cuts.append(pending_cut)
         return None
+    pre_prev = recent_frames.get(pending_cut - 2)
     pre_motion = _scene_motion(recent_frames, pending_cut - 1)
     for index in range(pending_cut + 1, upto + 1):
         frame = recent_frames.get(index)
         previous = recent_frames.get(index - 1)
         if frame is None:
             continue
-        if _returned_to_scene(frame, previous, pre_cut, pre_motion):
+        if _returned_to_scene(frame, previous, pre_cut, pre_prev, pre_motion):
             return None
         elapsed = index - pending_cut
         if elapsed > lookahead or (elapsed >= lookahead and not _flash_exit_frame(frame, previous)):
@@ -170,6 +172,7 @@ def _returned_to_scene(
     frame: np.ndarray,
     previous: np.ndarray | None,
     pre_cut: np.ndarray,
+    pre_prev: np.ndarray | None,
     pre_motion: tuple[int, int],
 ) -> bool:
     """True when a later frame matches the pre-cut scene, including a continuing pan."""
@@ -178,7 +181,65 @@ def _returned_to_scene(
     if previous is None:
         return False
     dx, dy, residual = _best_shift(previous, frame)
-    return residual <= _STATIC_SCENE_MAX_DIFF and (dx, dy) == pre_motion
+    if residual > _STATIC_SCENE_MAX_DIFF or (dx, dy) != pre_motion:
+        return False
+    return _matches_pre_cut_moving_scene(frame, pre_cut, pre_prev, pre_motion)
+
+
+def _matches_pre_cut_moving_scene(
+    frame: np.ndarray,
+    pre_cut: np.ndarray,
+    pre_prev: np.ndarray | None,
+    pre_motion: tuple[int, int],
+) -> bool:
+    """True when frame belongs to the pre-cut pan or moving-blob scene."""
+    _dx, _dy, residual = _best_shift(pre_cut, frame)
+    if residual <= _STATIC_SCENE_MAX_DIFF:
+        return True
+    return _drifted_pan_profile_matches(frame, pre_cut, pre_prev, pre_motion)
+
+
+def _axis_profile(frame: np.ndarray, motion: tuple[int, int]) -> np.ndarray:
+    """Return the mean profile orthogonal to pan motion."""
+    axis = 1 if abs(motion[0]) >= abs(motion[1]) else 0
+    array = frame.astype(np.float32)
+    if array.ndim == 2:
+        array = array[:, :, None]
+    return array.mean(axis=axis)
+
+
+def _axis_std_profile(frame: np.ndarray, motion: tuple[int, int]) -> np.ndarray:
+    """Return the contrast profile orthogonal to pan motion."""
+    axis = 1 if abs(motion[0]) >= abs(motion[1]) else 0
+    array = frame.astype(np.float32)
+    if array.ndim == 2:
+        array = array[:, :, None]
+    return array.std(axis=axis)
+
+
+def _drifted_pan_profile_matches(
+    frame: np.ndarray,
+    pre_cut: np.ndarray,
+    pre_prev: np.ndarray | None,
+    pre_motion: tuple[int, int],
+) -> bool:
+    """True when a drifted pan frame keeps the pre-cut scene profile."""
+    if pre_prev is None:
+        return False
+    prev_profile = _axis_profile(pre_prev, pre_motion)
+    cut_profile = _axis_profile(pre_cut, pre_motion)
+    frame_profile = _axis_profile(frame, pre_motion)
+    channel_shift = np.mean(np.abs(prev_profile - cut_profile), axis=0)
+    stable = channel_shift <= _PAN_PROFILE_STABLE_DIFF
+    if np.any(stable):
+        diff = float(np.mean(np.abs(cut_profile[:, stable] - frame_profile[:, stable])))
+        return diff <= _STATIC_SCENE_MAX_DIFF
+    prev_std = _axis_std_profile(pre_prev, pre_motion)
+    cut_std = _axis_std_profile(pre_cut, pre_motion)
+    frame_std = _axis_std_profile(frame, pre_motion)
+    if float(np.mean(np.abs(prev_std - cut_std))) > _PAN_PROFILE_STABLE_DIFF:
+        return False
+    return float(np.mean(np.abs(cut_std - frame_std))) <= _STATIC_SCENE_MAX_DIFF
 
 
 def _flash_exit_frame(frame: np.ndarray, previous: np.ndarray | None) -> bool:

@@ -54,6 +54,22 @@ def _pan_frames(count: int, size: int = 64) -> list[np.ndarray]:
     return frames
 
 
+def _other_pan_frames(count: int, size: int = 64) -> list[np.ndarray]:
+    """Horizontal whip-pan over a different textured field at 4 px/frame."""
+    canvas_width = size + count * 4
+    xs = np.linspace(255, 0, canvas_width, dtype=np.uint8)
+    canvas = np.zeros((size, canvas_width, 3), dtype=np.uint8)
+    canvas[:, :, 0] = 40
+    canvas[:, :, 1] = xs
+    canvas[:, :, 2] = 80
+    canvas[30:50, :, 2] = 220
+    frames: list[np.ndarray] = []
+    for index in range(count):
+        start = index * 4
+        frames.append(canvas[:, start : start + size].copy())
+    return frames
+
+
 def _moving_blob_frames(count: int, size: int = 64) -> list[np.ndarray]:
     """A bright blob translating across a dark court-like background."""
     frames: list[np.ndarray] = []
@@ -255,6 +271,11 @@ def test_scene_cut_frames_iterator_with_fewer_than_two_frames() -> None:
 
 def test_synthetic_pan_produces_no_cuts() -> None:
     assert scene_cut_frames(_pan_frames(90), fps=FPS) == []
+
+
+def test_same_velocity_pan_hard_cut_returns_highlight_boundary() -> None:
+    frames = _pan_frames(MIN_SCENE_FRAMES) + _other_pan_frames(MIN_SCENE_FRAMES)
+    assert scene_cut_frames(frames, fps=FPS) == [MIN_SCENE_FRAMES]
 
 
 def test_moving_blob_produces_no_cuts() -> None:
