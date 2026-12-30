@@ -95,7 +95,7 @@ def propose_shot_ranges(
 ) -> dict[str, object]:
     """Return source fps, frame count, proposed ranges, and scene-local pose."""
     frame_count, fps = inspect_video_timing(video_path, max_seconds=MAX_SOURCE_SECONDS)
-    if scene_end >= frame_count:
+    if scene_end >= frame_count or click_frame >= frame_count:
         frame_count, fps = probe_video(video_path, max_seconds=MAX_SOURCE_SECONDS)
     if scene_start < 0 or scene_end >= frame_count or scene_start > scene_end:
         raise ValueError("scene bounds are empty or out of range")

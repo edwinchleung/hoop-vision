@@ -26,7 +26,7 @@ from hoop_vision.library.split import (
     remap_click_frame,
     write_video_frame_range,
 )
-from hoop_vision.pose.extract import inspect_video_timing
+from hoop_vision.pose.extract import inspect_video_timing, probe_video
 from hoop_vision.versioning import PIPELINE_VERSION
 
 _UNSAFE_STEM_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
@@ -99,11 +99,15 @@ def clips_from_source_ranges(
         source_path.write_bytes(video_bytes)
         try:
             frame_count, fps = inspect_video_timing(source_path, max_seconds=MAX_SOURCE_SECONDS)
+            parsed_ranges = [parse_range_fields(raw_range) for raw_range in ranges]
+            if any(end_frame >= frame_count for _start, end_frame, _cues in parsed_ranges):
+                frame_count, fps = probe_video(source_path, max_seconds=MAX_SOURCE_SECONDS)
         except (FileNotFoundError, ValueError) as exc:
             raise LibraryUploadError(str(exc) if str(exc) else "video is unreadable") from exc
         clips: list[LibraryUploadClip] = []
-        for index, raw_range in enumerate(ranges, start=1):
-            start_frame, end_frame, cues = _parse_range(raw_range, frame_count)
+        for index, (start_frame, end_frame, cues) in enumerate(parsed_ranges, start=1):
+            if end_frame >= frame_count:
+                raise LibraryUploadError("range is empty or out of range")
             dest_path = Path(tmp) / f"{stem}-{index}.mp4"
             try:
                 write_video_frame_range(
@@ -287,16 +291,6 @@ def parse_range_fields(raw_range: Mapping[str, object]) -> tuple[int, int, LockC
     except (TypeError, ValueError) as exc:
         raise LibraryUploadError(str(exc)) from exc
     if start_frame > end_frame:
-        raise LibraryUploadError("range is empty or out of range")
-    return start_frame, end_frame, cues
-
-
-def _parse_range(
-    raw_range: Mapping[str, object],
-    frame_count: int,
-) -> tuple[int, int, LockCues]:
-    start_frame, end_frame, cues = parse_range_fields(raw_range)
-    if end_frame >= frame_count:
         raise LibraryUploadError("range is empty or out of range")
     return start_frame, end_frame, cues
 

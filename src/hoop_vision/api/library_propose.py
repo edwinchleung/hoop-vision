@@ -8,7 +8,7 @@ from pathlib import Path
 
 from hoop_vision.library.propose import propose_shot_ranges, scan_scene_ranges
 from hoop_vision.library.split import MAX_SOURCE_SECONDS
-from hoop_vision.pose.extract import inspect_video_timing
+from hoop_vision.pose.extract import inspect_video_timing, probe_video
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +53,18 @@ def inspect_propose_video(
 ) -> tuple[int, float]:
     """Decode a propose upload and reject unreadable, empty, long, or invalid scene clicks."""
     frame_count, fps = inspect_library_timing(video_bytes, filename)
+    if click_frame >= frame_count or scene_end >= frame_count:
+        suffix = Path(filename).suffix or ".mp4"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
+            handle.write(video_bytes)
+            temp_path = Path(handle.name)
+        try:
+            try:
+                frame_count, fps = probe_video(temp_path, max_seconds=MAX_SOURCE_SECONDS)
+            except FileNotFoundError as exc:
+                raise ValueError("video is unreadable") from exc
+        finally:
+            temp_path.unlink(missing_ok=True)
     if click_frame >= frame_count:
         raise ValueError(
             f"click_frame {click_frame} is out of range (clip has {frame_count} frames)"

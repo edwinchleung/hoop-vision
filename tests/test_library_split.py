@@ -191,7 +191,7 @@ def test_brightness_flicker_produces_no_cuts() -> None:
     assert scene_cut_frames(_flicker_frames(90), fps=FPS) == []
 
 
-@pytest.mark.parametrize("flash_len", [1, 2, 3, 5])
+@pytest.mark.parametrize("flash_len", [1, 2, 3, 5, 8, 9, 15])
 def test_camera_flash_produces_no_cuts(flash_len: int) -> None:
     assert scene_cut_frames(_flash_frames(flash_len), fps=FPS) == []
 
@@ -389,6 +389,24 @@ def test_cut_video_range_rejects_empty_or_out_of_range(tmp_path: Path) -> None:
         cut_video_range(source, 0, 5, dest)
     with pytest.raises(ValueError):
         cut_video_range(tmp_path / "missing.mp4", 0, 1, dest)
+
+
+def test_cut_video_range_falls_back_when_metadata_undercounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "cut.mp4"
+    _write_mp4(source, _solid_frames(8, 30, size=32))
+
+    def undercount(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        return 4, 30.0
+
+    monkeypatch.setattr("hoop_vision.library.split.inspect_video_timing", undercount)
+    written = cut_video_range(source, 5, 7, dest)
+
+    assert written == 3
+    cut_frames, _fps = read_video_frames(dest)
+    assert len(cut_frames) == 3
 
 
 def test_source_longer_than_forty_minutes_is_rejected() -> None:
@@ -686,6 +704,30 @@ def test_fixture_scan_scene_ranges_returns_empty_when_too_short(
     result = scan_scene_ranges(source)
     assert result["frame_count"] == 2
     assert result["scenes"] == []
+
+
+def test_propose_shot_ranges_falls_back_when_metadata_undercounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOOP_UI_FIXTURE", "1")
+    source = _live_propose_video(tmp_path, frame_count=8)
+
+    def undercount(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        return 4, 30.0
+
+    monkeypatch.setattr("hoop_vision.library.propose.inspect_video_timing", undercount)
+    result = propose_shot_ranges(
+        source,
+        source_type="phone",
+        shooting_side="right",
+        click_xy=(8.0, 8.0),
+        click_frame=6,
+        scene_start=4,
+        scene_end=7,
+    )
+    assert result["frame_count"] == 8
+    assert result["scene_start"] == 4
+    assert result["ranges"] == [{"start_frame": 4, "end_frame": 7}]
 
 
 def test_propose_rejects_click_outside_scene(tmp_path: Path) -> None:

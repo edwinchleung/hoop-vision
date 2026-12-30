@@ -14,7 +14,7 @@ from httpx import Response
 from starlette.testclient import TestClient
 
 from hoop_vision.api import create_app
-from hoop_vision.api.library_propose import inspect_library_timing
+from hoop_vision.api.library_propose import inspect_library_timing, inspect_propose_video
 from hoop_vision.app.pipeline import process_upload
 
 _FORM = {
@@ -321,5 +321,20 @@ def test_inspect_library_timing_does_not_full_decode_when_metadata_is_trustworth
 
     monkeypatch.setattr("hoop_vision.pose.extract.probe_video", fail_probe)
     frame_count, fps = inspect_library_timing(video, "highlight.mp4")
+    assert frame_count == 8
+    assert fps == 30.0
+
+
+def test_inspect_propose_video_falls_back_when_metadata_undercounts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Find shots inspect uses the decoded count when the opened scene is past metadata."""
+    video = _tiny_mp4_bytes(tmp_path, frame_count=8)
+
+    def undercount(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        return 4, 30.0
+
+    monkeypatch.setattr("hoop_vision.api.library_propose.inspect_video_timing", undercount)
+    frame_count, fps = inspect_propose_video(video, "highlight.mp4", 6, 4, 7)
     assert frame_count == 8
     assert fps == 30.0

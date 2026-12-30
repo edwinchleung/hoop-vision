@@ -294,9 +294,8 @@ def inspect_video_timing(
         if fps <= 0.0:
             raise ValueError(f"video fps must be positive: {video_path}")
         trustworthy = meta_count > 0 and width > 0.0 and height > 0.0
-        if trustworthy:
-            if max_seconds is not None and (float(meta_count) / fps) > max_seconds:
-                raise ValueError(source_duration_limit_message(max_seconds))
+        duration_ok = max_seconds is None or (float(meta_count) / fps) <= max_seconds
+        if trustworthy and duration_ok:
             return meta_count, fps
     finally:
         capture.release()

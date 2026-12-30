@@ -443,3 +443,22 @@ def test_clips_from_source_ranges_keeps_validation_errors() -> None:
             _source_mp4_bytes(),
             [{"start_frame": 0, "end_frame": 20}],
         )
+
+
+def test_clips_from_source_ranges_falls_back_when_metadata_undercounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Range ingest uses the decoded count when a kept range is past metadata."""
+
+    def undercount(_path: Path, *, max_seconds: float | None = None) -> tuple[int, float]:
+        return 4, 30.0
+
+    monkeypatch.setattr("hoop_vision.library.upload.inspect_video_timing", undercount)
+    clips = clips_from_source_ranges(
+        "highlight.mp4",
+        _source_mp4_bytes(frame_count=8),
+        [{"start_frame": 5, "end_frame": 7}],
+    )
+    assert len(clips) == 1
+    assert clips[0].filename == "highlight-1.mp4"
+    assert clips[0].video_bytes

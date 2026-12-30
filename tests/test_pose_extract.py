@@ -439,6 +439,41 @@ def test_inspect_video_timing_reads_metadata_without_full_decode(
     assert fps == 30.0
 
 
+def test_inspect_video_timing_probes_when_metadata_duration_exceeds_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over-counted metadata duration falls back to the decoded count."""
+    video_path = tmp_path / "short.mp4"
+    _write_mp4(video_path, _solid_frames(4), fps=30.0)
+    real_capture = cv2.VideoCapture
+
+    class OverCountCapture:
+        def __init__(self, path: str) -> None:
+            self._inner = real_capture(path)
+
+        def isOpened(self) -> bool:
+            return self._inner.isOpened()
+
+        def get(self, prop: int) -> float:
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return float(int(2400 * 30) + 10)
+            return float(self._inner.get(prop))
+
+        def read(self) -> tuple[bool, np.ndarray | None]:
+            return self._inner.read()
+
+        def set(self, prop: int, value: float) -> bool:
+            return bool(self._inner.set(prop, value))
+
+        def release(self) -> None:
+            self._inner.release()
+
+    monkeypatch.setattr(cv2, "VideoCapture", OverCountCapture)
+    frame_count, fps = inspect_video_timing(video_path, max_seconds=2400)
+    assert frame_count == 4
+    assert fps == 30.0
+
+
 def test_iter_video_frame_range_matches_skip_from_zero(tmp_path: Path) -> None:
     """A seeked interior range yields the same frames as skipping from frame 0."""
     video_path = tmp_path / "short.mp4"

@@ -13,6 +13,7 @@ from scenedetect import AdaptiveDetector, FrameTimecode
 from hoop_vision.pose.extract import (
     inspect_video_timing,
     iter_video_frame_range,
+    probe_video,
     source_duration_limit_message,
 )
 from hoop_vision.shot.phases import joint_angle_degrees, shooting_joints
@@ -22,7 +23,6 @@ _MIN_WINDOW_FRAMES = 3
 _ADAPTIVE_THRESHOLD = 3.0
 _MIN_CONTENT_VAL = 15.0
 _WINDOW_WIDTH = 2
-_FLASH_LOOKAHEAD_FRAMES = 8
 _FLASH_RETURN_MAX_DIFF = 12.0
 
 
@@ -70,7 +70,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
 
 def _flash_lookahead_frames(min_scene_len: int) -> int:
     """Return how many frames after a candidate cut to watch for a flash return."""
-    return max(5, min(_FLASH_LOOKAHEAD_FRAMES, min_scene_len - 1))
+    return max(0, min_scene_len - 1)
 
 
 def _settle_pending_cut(
@@ -172,6 +172,8 @@ def cut_video_range(
     source = Path(video_path)
     try:
         frame_count, fps = inspect_video_timing(source, max_seconds=MAX_SOURCE_SECONDS)
+        if end_frame >= frame_count:
+            frame_count, fps = probe_video(source, max_seconds=MAX_SOURCE_SECONDS)
     except FileNotFoundError as exc:
         raise ValueError(f"video is unreadable: {source}") from exc
     except ValueError as exc:
