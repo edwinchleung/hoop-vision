@@ -336,6 +336,10 @@ export function LibraryIngestForm() {
   const [sceneCutsStartError, setSceneCutsStartError] = useState<string | null>(null);
   const [clearedIngestJobId, setClearedIngestJobId] = useState<string | null>(null);
   const [appliedProposeJobId, setAppliedProposeJobId] = useState<string | null>(null);
+  const [proposeSceneCapture, setProposeSceneCapture] = useState<{
+    sourceId: number;
+    scene: SceneSpan;
+  } | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
   const statusQuery = useQuery({
@@ -495,16 +499,15 @@ export function LibraryIngestForm() {
     activePropose.result &&
     proposeJobId !== null &&
     proposeJobId !== appliedProposeJobId &&
-    activeSource &&
-    activeSource.selectedSceneIndex !== null
+    proposeSceneCapture !== null
   ) {
     setAppliedProposeJobId(proposeJobId);
     const proposed = activePropose.result.ranges;
-    const scene = activeSource.scenes[activeSource.selectedSceneIndex];
+    const { sourceId, scene } = proposeSceneCapture;
     setEmptyFind(proposed.length === 0);
     setSources((current) =>
       current.map((source) => {
-        if (source.id !== activeId || !scene) {
+        if (source.id !== sourceId) {
           return source;
         }
         const ranges = mergeSceneProposeRanges(source.ranges, proposed, scene);
@@ -768,6 +771,13 @@ export function LibraryIngestForm() {
     }
     setProposeJobId(null);
     setEmptyFind(false);
+    setProposeSceneCapture({
+      sourceId: activeSource.id,
+      scene: {
+        startFrame: scene.startFrame,
+        endFrame: scene.endFrame,
+      },
+    });
     const selected = activeSource.ranges.find(
       (range) => range.id === activeSource.selectedRangeId,
     );

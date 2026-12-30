@@ -54,4 +54,36 @@ describe("mergeSceneProposeRanges", () => {
     const merged = mergeSceneProposeRanges(existing, [], SCENE);
     expect(merged).toEqual([existing[0]]);
   });
+
+  it("merges against the job scene span, not a different selected scene", () => {
+    const sceneA = { startFrame: 0, endFrame: 99 };
+    const sceneB = { startFrame: 100, endFrame: 199 };
+    const clipInSceneB: EditableClipRange = {
+      id: 2,
+      startFrame: 120,
+      endFrame: 130,
+      click: null,
+      jerseyNumber: "",
+      teamColor: "",
+    };
+    const proposed = [{ start_frame: 10, end_frame: 20 }];
+
+    const mergedForJobSceneA = mergeSceneProposeRanges(
+      [clipInSceneB],
+      proposed,
+      sceneA,
+    );
+    expect(mergedForJobSceneA.map((range) => range.startFrame)).toEqual([
+      120, 10,
+    ]);
+
+    const mergedIfWrongSceneSelected = mergeSceneProposeRanges(
+      [clipInSceneB],
+      proposed,
+      sceneB,
+    );
+    expect(mergedIfWrongSceneSelected.map((range) => range.startFrame)).toEqual([
+      10,
+    ]);
+  });
 });
