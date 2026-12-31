@@ -750,6 +750,54 @@ def _flash_then_same_shot_drift_frames() -> list[np.ndarray]:
     return scene_a + [flash] + after
 
 
+def _held_hard_cut_then_same_shot_overlay_frames() -> list[np.ndarray]:
+    """Hard cut whose later frames stay similar, then a same-shot overlay candidate."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    inverted = np.clip(255 - scene_a[0], 0, 255).astype(np.uint8)
+    overlay = inverted.copy()
+    cv2.putText(overlay, "GS 102", (4, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+    return scene_a + [inverted.copy() for _ in range(80)] + [overlay.copy() for _ in range(40)]
+
+
+def _flash_then_under_fifty_similar_court_frames() -> list[np.ndarray]:
+    """One-frame flash, then a similar-court cut whose analysis MAD stays under 50."""
+    base = _court_view(0, 12, 24)
+    scene_b = base[::-1, ::-1].copy()
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    mad = float(np.mean(np.abs(scene_b.astype(np.int16) - base.astype(np.int16))))
+    assert mad < 50.0
+    return [base.copy() for _ in range(40)] + [flash] + [scene_b.copy() for _ in range(40)]
+
+
+def _same_shot_mid_mad_frames() -> list[np.ndarray]:
+    """Same camera with a scorebug change whose consecutive MAD sits in the 7-17 band."""
+    base = _court_view(0, 12, 24)
+    changed = base.copy()
+    cv2.rectangle(changed, (40, 50), (62, 62), (0, 0, 0), -1)
+    cv2.putText(changed, "102", (42, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1)
+    mad = float(np.mean(np.abs(changed.astype(np.int16) - base.astype(np.int16))))
+    assert 7.0 <= mad <= 17.0
+    return [base.copy() for _ in range(40)] + [changed.copy() for _ in range(40)]
+
+
+def _same_shot_motion_mad_frames() -> list[np.ndarray]:
+    """Same camera with player-like motion whose consecutive MAD sits near 21."""
+    base = _court_view(0, 12, 24)
+    changed = np.clip(base.astype(np.int16) + 21, 0, 255).astype(np.uint8)
+    mad = float(np.mean(np.abs(changed.astype(np.int16) - base.astype(np.int16))))
+    assert 18.0 < mad < 26.0
+    return [base.copy() for _ in range(40)] + [changed.copy() for _ in range(40)]
+
+
+def _same_camera_overlay_flash_frames() -> list[np.ndarray]:
+    """Same camera flash, then a one-frame overlay, then the original shot."""
+    base = _court_view(0, 12, 24)
+    flash = np.clip(base.astype(np.int16) + 90, 0, 255).astype(np.uint8)
+    overlay = np.clip(base.astype(np.int16) + 50, 0, 255).astype(np.uint8)
+    overlay[44:58, 2:62] = (0, 220, 220)
+    return [base.copy() for _ in range(40)] + [flash, overlay] + [base.copy() for _ in range(40)]
+
+
 def test_settling_similar_court_cut_keeps_highlight_start() -> None:
     assert scene_cut_frames(_settling_similar_court_frames(), fps=FPS) == [40]
 
@@ -849,6 +897,56 @@ def test_wide_dropped_flash_same_shot_drift_scan_stays_cheap() -> None:
     elapsed = time.perf_counter() - started
     assert cuts == []
     assert elapsed < 6.0
+
+
+def test_held_hard_cut_survives_later_same_shot_candidate() -> None:
+    assert scene_cut_frames(_held_hard_cut_then_same_shot_overlay_frames(), fps=FPS) == [40]
+
+
+def test_flash_then_similar_court_mad_under_fifty_keeps_real_cut() -> None:
+    assert scene_cut_frames(_flash_then_under_fifty_similar_court_frames(), fps=FPS) == [41]
+
+
+def test_same_shot_mad_in_seven_to_seventeen_produces_no_cuts() -> None:
+    assert scene_cut_frames(_same_shot_mid_mad_frames(), fps=FPS) == []
+
+
+def test_same_shot_motion_mad_near_twenty_one_produces_no_cuts() -> None:
+    assert scene_cut_frames(_same_shot_motion_mad_frames(), fps=FPS) == []
+
+
+def test_same_camera_overlay_flash_produces_no_cuts() -> None:
+    assert scene_cut_frames(_same_camera_overlay_flash_frames(), fps=FPS) == []
+
+
+def test_wide_held_hard_cut_survives_later_same_shot_candidate() -> None:
+    frames = _wide_frames(_held_hard_cut_then_same_shot_overlay_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_flash_then_similar_court_mad_under_fifty_keeps_real_cut() -> None:
+    frames = _wide_frames(_flash_then_under_fifty_similar_court_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [41]
+
+
+def test_wide_same_shot_mad_in_seven_to_seventeen_produces_no_cuts() -> None:
+    frames = _wide_frames(_same_shot_mid_mad_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_same_shot_motion_mad_near_twenty_one_produces_no_cuts() -> None:
+    frames = _wide_frames(_same_shot_motion_mad_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_same_camera_overlay_flash_produces_no_cuts() -> None:
+    frames = _wide_frames(_same_camera_overlay_flash_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:

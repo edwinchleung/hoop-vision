@@ -32,6 +32,7 @@ _SETTLE_RAW_MAX_DIFF = 80.0
 _FLASH_BRIGHTNESS_GAP = 22.0
 _FLASH_RESIDUAL_MAX = 50.0
 _MIN_VIEW_CHANGE_DIFF = 36.0
+_SAME_SHOT_CONTINUATION_MAX = 26.0
 _SPIKE_RECOVERY_MARGIN = 11.0
 _STABLE_SCENE_MAD_DELTA = 1.0
 _CONTINUATION_MAX_DIFF = 4.0
@@ -290,10 +291,20 @@ def _settle_pending_cut(
             pre_cut = pre_spike.pre_cut
         if cut_frame is not None and _mean_abs_diff(cut_frame, pre_cut) <= _MIN_HIGHLIGHT_DIFF:
             return None, pending_scene
+        if (
+            cut_frame is not None
+            and _mean_abs_diff(cut_frame, pre_cut) <= _SAME_SHOT_CONTINUATION_MAX
+            and not _highlight_view_changed(cut_frame, pre_cut)
+        ):
+            return None, pending_scene
         if pre_spike is not None and cut_frame is not None:
             if not _highlight_view_changed(cut_frame, pre_cut):
                 return None, pending_scene
-            if _luma_returned_same_view(cut_frame, pre_cut):
+            if _luma_returned_same_view(cut_frame, pre_cut) and not _post_flash_new_view_holds(
+                pending_cut, pre_cut, recent_frames
+            ):
+                if recent_frames.get(pending_cut + 1) is None:
+                    return pending_cut, pending_scene
                 return None, pending_scene
         next_frame = recent_frames.get(pending_cut + 1)
         if (
@@ -342,6 +353,14 @@ def _settle_pending_cut(
             index,
         ) and not _candidate_continues_new_shot(
             frame, spike_cut, pending_scene.pre_cut, recent_frames, index
+        ):
+            return None, pending_scene
+        immediate_pre = recent_frames.get(pending_cut - 1)
+        if (
+            pending_cut < index <= pending_cut + 8
+            and immediate_pre is not None
+            and pending_scene.pre_cut_index != pending_cut - 1
+            and _returned_to_immediate_pre_flash_shot(frame, cut_frame, immediate_pre)
         ):
             return None, pending_scene
         if index > pending_cut and _still_on_flash_spike(
@@ -999,7 +1018,44 @@ def _still_on_flash_spike(
         return False
     if _mean_abs_diff(cut_frame, pre_cut) <= _SPIKE_RECOVERY_MARGIN:
         return False
+    if not _brightness_driven_flash(cut_frame, pre_cut):
+        return False
     return _mean_abs_diff(frame, cut_frame) <= _SPIKE_RECOVERY_MARGIN
+
+
+def _returned_to_immediate_pre_flash_shot(
+    frame: np.ndarray,
+    cut_frame: np.ndarray | None,
+    immediate_pre: np.ndarray,
+) -> bool:
+    """True when a reused held scene hid a flash that returned to the prior frame."""
+    if cut_frame is None:
+        return False
+    return _is_luma_spike(immediate_pre, cut_frame, frame) and (
+        _luma_returned_same_view(frame, immediate_pre) or _same_play_residual(frame, immediate_pre)
+    )
+
+
+def _post_flash_new_view_holds(
+    pending_cut: int,
+    pre_cut: np.ndarray,
+    recent_frames: dict[int, np.ndarray],
+) -> bool:
+    """True when frames after a flash keep a stable new view instead of returning."""
+    cut_frame = recent_frames.get(pending_cut)
+    if cut_frame is None or not _highlight_view_changed(cut_frame, pre_cut):
+        return False
+    held = 0
+    for index in range(pending_cut + 1, pending_cut + 3):
+        frame = recent_frames.get(index)
+        if frame is None:
+            break
+        if _mean_abs_diff(frame, cut_frame) > _SPIKE_RECOVERY_MARGIN:
+            return False
+        if not _highlight_view_changed(frame, pre_cut):
+            return False
+        held += 1
+    return held >= 1
 
 
 def _flash_spike_exited(
@@ -1041,6 +1097,8 @@ def _new_highlight_after_flash(
         if left_flash and left_pre_cut:
             return False
     if not _highlight_view_changed(frame, pending_scene.pre_cut):
+        return False
+    if next_frame is not None and _mean_abs_diff(next_frame, frame) > _SPIKE_RECOVERY_MARGIN:
         return False
     if _starts_stable_new_scene(frame, previous, next_frame, pending_scene.pre_cut):
         return True
