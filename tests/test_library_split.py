@@ -1195,6 +1195,7 @@ def test_dropped_flash_rewinds_last_cut_and_keeps_similar_court_highlight(
     frames = _flash_then_similar_court_mad_near_thirty_no_pan_frames(1)
     assert scene_cut_frames(frames, fps=FPS) == [41]
     assert restored, "dropped flash must rewind AdaptiveDetector last-cut state"
+    assert 0 in restored, "dropped flash must rewind last-cut to frame 0 before held highlight"
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
