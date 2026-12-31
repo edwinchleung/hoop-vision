@@ -639,6 +639,208 @@ def test_one_frame_same_play_court_flash_produces_no_cuts() -> None:
     assert scene_cut_frames(scene_a + [flash] + scene_a, fps=FPS) == []
 
 
+def _ramp_frame(frame: np.ndarray, delta: int) -> np.ndarray:
+    return np.clip(frame.astype(np.int16) + delta, 0, 255).astype(np.uint8)
+
+
+def _settling_similar_court_frames() -> list[np.ndarray]:
+    """Similar-court cut whose next two frames stay high-change while exposure settles."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    scene_b = _court_view(8, 38, 26)
+    return (
+        scene_a
+        + [_ramp_frame(scene_b, 70), _ramp_frame(scene_b, 35)]
+        + [scene_b.copy() for _ in range(40)]
+    )
+
+
+def _flash_then_closeup_frames() -> list[np.ndarray]:
+    """Two-frame brightness flash, then a darker close-up highlight."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    close = [_ramp_frame(_court_view(28, 30, 16), -50) for _ in range(40)]
+    return scene_a + [_ramp_frame(scene_a[0], 55), _ramp_frame(scene_a[0], 20)] + close
+
+
+def _recovering_hard_cut_frames() -> list[np.ndarray]:
+    """Real cut after a pre-cut luma spike, then later new-shot motion toward pre-cut MAD."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(39)]
+    preflash = _ramp_frame(scene_a[0], 50)
+    scene_b = _court_view(8, 38, 26)
+    later = _ramp_frame(scene_b, 50)
+    return (
+        scene_a
+        + [preflash]
+        + [scene_b.copy() for _ in range(18)]
+        + [later]
+        + [scene_b.copy() for _ in range(20)]
+    )
+
+
+def _dark_cut_then_luma_bounce_frames() -> list[np.ndarray]:
+    """Darker similar-court cut, then a one-frame luma bounce of the new shot."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    dark = _ramp_frame(_court_view(8, 38, 26), -28)
+    bounce = _ramp_frame(dark, 30)
+    return scene_a + [dark.copy() for _ in range(6)] + [bounce] + [dark.copy() for _ in range(33)]
+
+
+def _mad_jump_then_pan_frames() -> list[np.ndarray]:
+    """Same shot with one consecutive MAD just above 5, then slow pan drift."""
+    base = _court_view(0, 12, 24)
+    frames = [base.copy() for _ in range(40)]
+    frames.append(np.roll(base, 5, axis=1))
+    for index in range(1, 50):
+        frames.append(np.roll(base, 5 + index // 6, axis=1))
+    jump_mad = float(np.mean(np.abs(frames[40].astype(np.int16) - frames[39].astype(np.int16))))
+    assert jump_mad > 5.0
+    return frames
+
+
+def _flash_then_same_shot_jump_frames(flash_len: int) -> list[np.ndarray]:
+    """Dropped flash, then the same play continuing with consecutive MAD above 5."""
+    base = _court_view(0, 12, 24)
+    scene_a = [base.copy() for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    after = [np.roll(base, 5 + index // 6, axis=1) for index in range(40)]
+    return scene_a + [flash] * flash_len + after
+
+
+def _half_dark_court() -> np.ndarray:
+    """Similar-court view with one half darkened so the cut is content, not a fade."""
+    frame = _court_view(8, 38, 26)
+    frame[:, : frame.shape[1] // 2] = np.clip(
+        frame[:, : frame.shape[1] // 2].astype(np.int16) - 50, 0, 255
+    ).astype(np.uint8)
+    return frame
+
+
+def _content_bounce_frame(frame: np.ndarray) -> np.ndarray:
+    """Brighten the other half so luma returns without restoring the pre-cut shot."""
+    bounced = frame.copy()
+    mid = frame.shape[1] // 2
+    bounced[:, mid:] = np.clip(bounced[:, mid:].astype(np.int16) + 70, 0, 255).astype(np.uint8)
+    return bounced
+
+
+def _dark_cut_then_content_bounce_frames() -> list[np.ndarray]:
+    """Darker similar-court cut, then a one-frame content bounce toward pre-cut luma."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    dark = _half_dark_court()
+    bounce = _content_bounce_frame(dark)
+    return scene_a + [dark.copy() for _ in range(6)] + [bounce] + [dark.copy() for _ in range(33)]
+
+
+def _flash_return_then_moving_closeup_frames() -> list[np.ndarray]:
+    """One-frame flash, one return, then a close-up whose later frames keep moving."""
+    scene_a = [_court_view(0, 12, 24) for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    close = _court_view(28, 30, 16)
+    close = np.clip(close.astype(np.int16) - 50, 0, 255).astype(np.uint8)
+    moving = [np.roll(close, index * 2, axis=1) for index in range(40)]
+    return scene_a + [flash, scene_a[0].copy()] + moving
+
+
+def _flash_then_same_shot_drift_frames() -> list[np.ndarray]:
+    """Dropped flash, then the same shot drifting until MAD vs pre-cut sits near 7."""
+    base = _court_view(0, 12, 24)
+    scene_a = [base.copy() for _ in range(40)]
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    after = [np.roll(base, 6 + index // 3, axis=1) for index in range(40)]
+    return scene_a + [flash] + after
+
+
+def test_settling_similar_court_cut_keeps_highlight_start() -> None:
+    assert scene_cut_frames(_settling_similar_court_frames(), fps=FPS) == [40]
+
+
+def test_two_frame_flash_then_closeup_keeps_highlight_start() -> None:
+    assert scene_cut_frames(_flash_then_closeup_frames(), fps=FPS) == [42]
+
+
+def test_hard_cut_survives_later_recovery_like_motion() -> None:
+    assert scene_cut_frames(_recovering_hard_cut_frames(), fps=FPS) == [40]
+
+
+def test_dark_similar_court_cut_survives_luma_bounce() -> None:
+    assert scene_cut_frames(_dark_cut_then_luma_bounce_frames(), fps=FPS) == [40]
+
+
+def test_same_shot_mad_just_above_five_produces_no_cuts() -> None:
+    assert scene_cut_frames(_mad_jump_then_pan_frames(), fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2])
+def test_dropped_flash_then_same_shot_continuation_produces_no_cuts(flash_len: int) -> None:
+    assert scene_cut_frames(_flash_then_same_shot_jump_frames(flash_len), fps=FPS) == []
+
+
+def test_wide_settling_similar_court_cut_keeps_highlight_start() -> None:
+    frames = _wide_frames(_settling_similar_court_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_two_frame_flash_then_closeup_keeps_highlight_start() -> None:
+    frames = _wide_frames(_flash_then_closeup_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [42]
+
+
+def test_wide_hard_cut_survives_later_recovery_like_motion() -> None:
+    frames = _wide_frames(_recovering_hard_cut_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_dark_similar_court_cut_survives_luma_bounce() -> None:
+    frames = _wide_frames(_dark_cut_then_luma_bounce_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_same_shot_mad_just_above_five_produces_no_cuts() -> None:
+    frames = _wide_frames(_mad_jump_then_pan_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2])
+def test_wide_dropped_flash_then_same_shot_continuation_produces_no_cuts(flash_len: int) -> None:
+    frames = _wide_frames(_flash_then_same_shot_jump_frames(flash_len))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_dark_similar_court_cut_survives_content_luma_bounce() -> None:
+    assert scene_cut_frames(_dark_cut_then_content_bounce_frames(), fps=FPS) == [40]
+
+
+def test_flash_return_then_moving_closeup_keeps_highlight_start() -> None:
+    assert scene_cut_frames(_flash_return_then_moving_closeup_frames(), fps=FPS) == [42]
+
+
+def test_dropped_flash_then_same_shot_drift_produces_no_cuts() -> None:
+    assert scene_cut_frames(_flash_then_same_shot_drift_frames(), fps=FPS) == []
+
+
+def test_wide_dark_similar_court_cut_survives_content_luma_bounce() -> None:
+    frames = _wide_frames(_dark_cut_then_content_bounce_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_flash_return_then_moving_closeup_keeps_highlight_start() -> None:
+    frames = _wide_frames(_flash_return_then_moving_closeup_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [42]
+
+
+def test_wide_dropped_flash_then_same_shot_drift_produces_no_cuts() -> None:
+    frames = _wide_frames(_flash_then_same_shot_drift_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
     short = 10
     frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)
