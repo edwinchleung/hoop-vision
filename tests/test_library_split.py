@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import cv2
@@ -839,6 +840,15 @@ def test_wide_dropped_flash_then_same_shot_drift_produces_no_cuts() -> None:
     frames = _wide_frames(_flash_then_same_shot_drift_frames())
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_dropped_flash_same_shot_drift_scan_stays_cheap() -> None:
+    frames = _wide_frames(_flash_then_same_shot_drift_frames())
+    started = time.perf_counter()
+    cuts = scene_cut_frames(frames, fps=FPS)
+    elapsed = time.perf_counter() - started
+    assert cuts == []
+    assert elapsed < 6.0
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
