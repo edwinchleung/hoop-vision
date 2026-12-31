@@ -1003,6 +1003,13 @@ def _similar_court_mad_near_thirty_no_pan_frames() -> list[np.ndarray]:
     return [base.copy() for _ in range(40)] + [other.copy() for _ in range(40)]
 
 
+def _flash_then_similar_court_mad_near_thirty_no_pan_frames(flash_len: int) -> list[np.ndarray]:
+    """White flash of flash_len frames, then the locked no-pan similar-court cut."""
+    frames = _similar_court_mad_near_thirty_no_pan_frames()
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    return frames[:40] + [flash.copy() for _ in range(flash_len)] + frames[40:]
+
+
 def _dropped_same_shot_then_hard_cut_frames() -> list[np.ndarray]:
     """Dropped same-shot candidate, then a real hard cut a few frames later."""
     base = _textured_court_frame()
@@ -1039,6 +1046,12 @@ def test_similar_court_mad_near_thirty_no_pan_keeps_real_cut() -> None:
     assert scene_cut_frames(_similar_court_mad_near_thirty_no_pan_frames(), fps=FPS) == [40]
 
 
+@pytest.mark.parametrize("flash_len", [1, 2, 8])
+def test_flash_then_similar_court_mad_near_thirty_no_pan_keeps_real_cut(flash_len: int) -> None:
+    frames = _flash_then_similar_court_mad_near_thirty_no_pan_frames(flash_len)
+    assert scene_cut_frames(frames, fps=FPS) == [40 + flash_len]
+
+
 def test_dropped_same_shot_candidate_keeps_following_hard_cut() -> None:
     assert scene_cut_frames(_dropped_same_shot_then_hard_cut_frames(), fps=FPS) == [43]
 
@@ -1063,6 +1076,15 @@ def test_wide_similar_court_mad_near_thirty_no_pan_keeps_real_cut() -> None:
     frames = _wide_frames(_similar_court_mad_near_thirty_no_pan_frames())
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+@pytest.mark.parametrize("flash_len", [1, 2, 8])
+def test_wide_flash_then_similar_court_mad_near_thirty_no_pan_keeps_real_cut(
+    flash_len: int,
+) -> None:
+    frames = _wide_frames(_flash_then_similar_court_mad_near_thirty_no_pan_frames(flash_len))
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40 + flash_len]
 
 
 def test_wide_dropped_same_shot_candidate_keeps_following_hard_cut() -> None:

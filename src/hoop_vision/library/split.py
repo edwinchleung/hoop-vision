@@ -72,6 +72,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
     recent_frames: dict[int, np.ndarray] = {}
     pending_cut: int | None = None
     pending_scene: _PendingScene | None = None
+    continued_new_shot = False
     held_scene: _PendingScene | None = None
     held_drop_cut: int | None = None
     held_highlight: int | None = None
@@ -88,33 +89,43 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
         analysis = _analysis_frame(frame, downscale_factor)
         recent_frames[index] = analysis
         last_timecode = FrameTimecode(index, fps=fps)
-        pending_cut, pending_scene, held_scene, held_drop_cut, held_highlight, held_scan_upto = (
-            _settle_and_rewind(
-                detector,
-                pending_cut,
-                pending_scene,
-                recent_frames,
-                cuts,
-                after=checked_upto,
-                upto=index,
-                lookahead=lookahead,
-                fps=fps,
-                held_scene=held_scene,
-                held_drop_cut=held_drop_cut,
-                held_highlight=held_highlight,
-                held_scan_upto=held_scan_upto,
-            )
+        (
+            pending_cut,
+            pending_scene,
+            held_scene,
+            held_drop_cut,
+            held_highlight,
+            held_scan_upto,
+            continued_new_shot,
+        ) = _settle_and_rewind(
+            detector,
+            pending_cut,
+            pending_scene,
+            recent_frames,
+            cuts,
+            after=checked_upto,
+            upto=index,
+            lookahead=lookahead,
+            fps=fps,
+            held_scene=held_scene,
+            held_drop_cut=held_drop_cut,
+            held_highlight=held_highlight,
+            held_scan_upto=held_scan_upto,
+            continued_new_shot=continued_new_shot,
         )
         checked_upto = index
         for cut in detector.process_frame(last_timecode, analysis):
             pending_cut = int(cut.frame_num)
             if cuts and pending_cut <= cuts[-1]:
                 pending_cut = None
+                continued_new_shot = False
                 continue
             if held_drop_cut is not None and pending_cut <= held_drop_cut:
                 pending_cut = None
+                continued_new_shot = False
                 continue
             pending_scene = None
+            continued_new_shot = False
             checked_upto = pending_cut - 1
             (
                 pending_cut,
@@ -123,6 +134,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
                 held_drop_cut,
                 held_highlight,
                 held_scan_upto,
+                continued_new_shot,
             ) = _settle_and_rewind(
                 detector,
                 pending_cut,
@@ -137,6 +149,7 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
                 held_drop_cut=held_drop_cut,
                 held_highlight=held_highlight,
                 held_scan_upto=held_scan_upto,
+                continued_new_shot=continued_new_shot,
             )
             checked_upto = index
         held_scene, held_drop_cut, held_highlight = _expire_held_scene(
@@ -152,28 +165,38 @@ def scene_cut_frames(frames: Iterable[np.ndarray], *, fps: float) -> list[int]:
             pending_cut = int(cut.frame_num)
             if cuts and pending_cut <= cuts[-1]:
                 pending_cut = None
+                continued_new_shot = False
                 continue
             if held_drop_cut is not None and pending_cut <= held_drop_cut:
                 pending_cut = None
+                continued_new_shot = False
                 continue
             pending_scene = None
+            continued_new_shot = False
             checked_upto = pending_cut - 1
-    pending_cut, _pending_scene, _held_scene, _held_drop_cut, held_highlight, _held_scan_upto = (
-        _settle_and_rewind(
-            detector,
-            pending_cut,
-            pending_scene,
-            recent_frames,
-            cuts,
-            after=checked_upto,
-            upto=last_index,
-            lookahead=lookahead,
-            fps=fps,
-            held_scene=held_scene,
-            held_drop_cut=held_drop_cut,
-            held_highlight=held_highlight,
-            held_scan_upto=held_scan_upto,
-        )
+    (
+        pending_cut,
+        _pending_scene,
+        _held_scene,
+        _held_drop_cut,
+        held_highlight,
+        _held_scan_upto,
+        _continued,
+    ) = _settle_and_rewind(
+        detector,
+        pending_cut,
+        pending_scene,
+        recent_frames,
+        cuts,
+        after=checked_upto,
+        upto=last_index,
+        lookahead=lookahead,
+        fps=fps,
+        held_scene=held_scene,
+        held_drop_cut=held_drop_cut,
+        held_highlight=held_highlight,
+        held_scan_upto=held_scan_upto,
+        continued_new_shot=continued_new_shot,
     )
     if pending_cut is not None and (not cuts or pending_cut > cuts[-1]):
         _accept_cut(cuts, pending_cut)
@@ -202,11 +225,14 @@ def _settle_and_rewind(
     held_drop_cut: int | None,
     held_highlight: int | None,
     held_scan_upto: int,
-) -> tuple[int | None, _PendingScene | None, _PendingScene | None, int | None, int | None, int]:
+    continued_new_shot: bool = False,
+) -> tuple[
+    int | None, _PendingScene | None, _PendingScene | None, int | None, int | None, int, bool
+]:
     """Settle a pending cut and rewind AdaptiveDetector when that candidate is dropped."""
     pending_before = pending_cut
     accepted_before = len(cuts)
-    pending_cut, pending_scene = _settle_pending_cut(
+    pending_cut, pending_scene, continued_new_shot = _settle_pending_cut(
         pending_cut,
         pending_scene,
         recent_frames,
@@ -216,6 +242,7 @@ def _settle_and_rewind(
         lookahead=lookahead,
         held_scene=held_scene,
         held_drop_cut=held_drop_cut,
+        continued_new_shot=continued_new_shot,
     )
     if pending_before is not None and pending_cut is None:
         if len(cuts) == accepted_before:
@@ -256,7 +283,17 @@ def _settle_and_rewind(
             held_highlight = highlight
     elif held_highlight is None:
         held_scan_upto = -1
-    return pending_cut, pending_scene, held_scene, held_drop_cut, held_highlight, held_scan_upto
+    if pending_cut is None:
+        continued_new_shot = False
+    return (
+        pending_cut,
+        pending_scene,
+        held_scene,
+        held_drop_cut,
+        held_highlight,
+        held_scan_upto,
+        continued_new_shot,
+    )
 
 
 def _settle_pending_cut(
@@ -270,15 +307,17 @@ def _settle_pending_cut(
     lookahead: int,
     held_scene: _PendingScene | None = None,
     held_drop_cut: int | None = None,
-) -> tuple[int | None, _PendingScene | None]:
+    continued_new_shot: bool = False,
+) -> tuple[int | None, _PendingScene | None, bool]:
     """Drop a pending cut that returns to the pre-cut scene; accept it after lookahead."""
     if pending_cut is None:
-        return None, None
+        return None, None, False
     if pending_scene is None:
+        continued_new_shot = False
         pre_cut = recent_frames.get(pending_cut - 1)
         if pre_cut is None:
             _accept_cut(cuts, pending_cut)
-            return None, None
+            return None, None, False
         pending_scene = _PendingScene(
             pre_cut,
             recent_frames.get(pending_cut - 2),
@@ -291,24 +330,24 @@ def _settle_pending_cut(
             pending_scene = pre_spike
             pre_cut = pre_spike.pre_cut
         if cut_frame is not None and _mean_abs_diff(cut_frame, pre_cut) <= _MIN_HIGHLIGHT_DIFF:
-            return None, pending_scene
+            return None, pending_scene, False
         if (
             cut_frame is not None
             and _mean_abs_diff(cut_frame, pre_cut) <= _SAME_SHOT_CONTINUATION_MAX
             and not _highlight_view_changed(cut_frame, pre_cut)
         ):
-            return None, pending_scene
+            return None, pending_scene, False
         if cut_frame is not None and _same_camera_continuation(cut_frame, pre_cut):
-            return None, pending_scene
+            return None, pending_scene, False
         if pre_spike is not None and cut_frame is not None:
             if not _highlight_view_changed(cut_frame, pre_cut):
-                return None, pending_scene
+                return None, pending_scene, False
             if _luma_returned_same_view(cut_frame, pre_cut) and not _post_flash_new_view_holds(
                 pending_cut, pre_cut, recent_frames
             ):
                 if recent_frames.get(pending_cut + 1) is None:
-                    return pending_cut, pending_scene
-                return None, pending_scene
+                    return pending_cut, pending_scene, continued_new_shot
+                return None, pending_scene, False
         next_frame = recent_frames.get(pending_cut + 1)
         if (
             cut_frame is not None
@@ -316,7 +355,7 @@ def _settle_pending_cut(
             and _is_luma_spike(pre_cut, cut_frame, next_frame)
             and _luma_returned_same_view(next_frame, pre_cut)
         ):
-            return None, pending_scene
+            return None, pending_scene, False
         if _reuse_held_scene_for_candidate(pending_cut, held_scene, held_drop_cut, lookahead):
             pending_scene = held_scene
             if cut_frame is not None and pending_scene is not None:
@@ -325,14 +364,14 @@ def _settle_pending_cut(
                     immediate_pre is not None
                     and _same_camera_continuation(cut_frame, immediate_pre)
                 ):
-                    return None, pending_scene
+                    return None, pending_scene, False
                 if not _highlight_view_changed(cut_frame, pending_scene.pre_cut):
-                    return None, pending_scene
+                    return None, pending_scene, False
                 pre_spike = _frame_before_recent_spike(
                     pending_cut, pending_scene.pre_cut, recent_frames
                 )
                 if pre_spike is not None and not _highlight_view_changed(cut_frame, pre_spike):
-                    return None, pending_scene
+                    return None, pending_scene, False
     spike_cut = pending_cut
     cut_frame = recent_frames.get(pending_cut)
     if (
@@ -343,7 +382,6 @@ def _settle_pending_cut(
     ):
         spike_cut = held_drop_cut
     first = pending_cut if after < pending_cut else after + 1
-    continued_new_shot = False
     for index in range(first, upto + 1):
         frame = recent_frames.get(index)
         previous = recent_frames.get(index - 1)
@@ -363,7 +401,7 @@ def _settle_pending_cut(
         ) and not _candidate_continues_new_shot(
             frame, spike_cut, pending_scene.pre_cut, recent_frames, index
         ):
-            return None, pending_scene
+            return None, pending_scene, False
         immediate_pre = recent_frames.get(pending_cut - 1)
         if (
             pending_cut < index <= pending_cut + 8
@@ -371,7 +409,7 @@ def _settle_pending_cut(
             and pending_scene.pre_cut_index != pending_cut - 1
             and _returned_to_immediate_pre_flash_shot(frame, cut_frame, immediate_pre)
         ):
-            return None, pending_scene
+            return None, pending_scene, False
         if index > pending_cut and _still_on_flash_spike(
             frame, spike_cut, pending_scene.pre_cut, recent_frames
         ):
@@ -404,12 +442,12 @@ def _settle_pending_cut(
                     frame, spike_cut, pending_scene.pre_cut, recent_frames, index
                 ):
                     continue
-                return None, pending_scene
+                return None, pending_scene, False
         elapsed = index - pending_cut
         if elapsed > lookahead or (elapsed >= lookahead and not _flash_exit_frame(frame, previous)):
             _accept_cut(cuts, pending_cut)
-            return None, None
-    return pending_cut, pending_scene
+            return None, None, False
+    return pending_cut, pending_scene, continued_new_shot
 
 
 def _prune_recent_frames(
@@ -549,14 +587,16 @@ def _luma_returned_same_view(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
 
 
 def _highlight_view_changed(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
-    """True when a post-flash frame is a new view rather than same-shot drift."""
+    """True when a candidate frame is a new view rather than same-shot drift."""
     raw = _mean_abs_diff(frame, pre_cut)
     if raw <= _MIN_HIGHLIGHT_DIFF:
         return False
     if raw > _MIN_VIEW_CHANGE_DIFF:
         return True
     dx, dy, residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
-    return max(abs(dx), abs(dy)) >= 4 and residual <= _STATIC_SCENE_MAX_DIFF
+    if max(abs(dx), abs(dy)) >= 4 and residual <= _STATIC_SCENE_MAX_DIFF:
+        return True
+    return raw > _SAME_SHOT_CONTINUATION_MAX and not _same_camera_continuation(frame, pre_cut)
 
 
 def _frame_ncc(left: np.ndarray, right: np.ndarray) -> float:
