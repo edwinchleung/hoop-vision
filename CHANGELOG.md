@@ -2,7 +2,7 @@
 
 ## 0.11.1 — 2026-12-31
 
-Package version `0.11.1`. Pipeline version remains `0.5.0`. Live Library camera cuts still use PySceneDetect AdaptiveDetector with a flash-return filter, and now keep similar-court highlight-to-highlight hard cuts. A dropped flash no longer hides a following hard cut. Analysis frames are downscaled to about 256 px; every source frame is still decoded and counted, with no frame skip. A measured long-reel scan of 121,319 frames at 1280x720 and 59.94 fps finished in 1661.96 s / 27.70 min / 73.0 fps, about 1.55x versus the previous ~43 min / 47 fps baseline. Zero false cuts on pans and flashes remains the requirement. A rare dissolve may still be missed. HoopVision does not download footage.
+Package version `0.11.1`. Pipeline version remains `0.5.0`. Live Library camera cuts still use PySceneDetect AdaptiveDetector with a flash-return filter, and now keep similar-court highlight-to-highlight hard cuts. A dropped flash no longer hides a following hard cut. A dropped flash still keeps a following same-camera similar-court hard cut, including MAD near 32. Analysis frames are downscaled to about 256 px; every source frame is still decoded and counted, with no frame skip. A measured long-reel scan of 121,319 frames at 1280x720 and 59.94 fps finished in 1675.50 s / 27.92 min / 72.4 fps, about 1.54x versus the previous ~43 min / 47 fps baseline. Zero false cuts on pans and flashes remains the requirement. A rare dissolve may still be missed. HoopVision does not download footage.
 
 ## 0.11.0 — 2026-12-30
 
