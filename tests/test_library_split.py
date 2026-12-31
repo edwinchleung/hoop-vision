@@ -1010,6 +1010,34 @@ def _flash_then_similar_court_mad_near_thirty_no_pan_frames(flash_len: int) -> l
     return frames[:40] + [flash.copy() for _ in range(flash_len)] + frames[40:]
 
 
+def _shift_court_frame(frame: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    """Translate a court frame by a small integer camera move."""
+    height, width = frame.shape[:2]
+    matrix = np.float32([[1, 0, dx], [0, 1, dy]])
+    return cv2.warpAffine(frame, matrix, (width, height), borderMode=cv2.BORDER_REPLICATE)
+
+
+def _gray_ncc(left: np.ndarray, right: np.ndarray) -> float:
+    """Return grayscale normalized cross-correlation of two frames."""
+    left_gray = cv2.cvtColor(left, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    right_gray = cv2.cvtColor(right, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    left_gray = (left_gray - left_gray.mean()) / (left_gray.std() + 1e-6)
+    right_gray = (right_gray - right_gray.mean()) / (right_gray.std() + 1e-6)
+    return float(np.mean(left_gray * right_gray))
+
+
+def _flash_then_dark_moved_same_shot_return_frames() -> list[np.ndarray]:
+    """One-frame flash, then a darker moved same-shot return with MAD near 30."""
+    base = _textured_court_frame()
+    returned = _contrast_stretch(_shift_court_frame(base, 2, -2), 0.62)
+    mad = float(np.mean(np.abs(returned.astype(np.int16) - base.astype(np.int16))))
+    ncc = _gray_ncc(base, returned)
+    assert 29.0 <= mad <= 33.0
+    assert ncc < 0.75
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    return [base.copy() for _ in range(40)] + [flash] + [returned.copy() for _ in range(40)]
+
+
 def _dropped_same_shot_then_hard_cut_frames() -> list[np.ndarray]:
     """Dropped same-shot candidate, then a real hard cut a few frames later."""
     base = _textured_court_frame()
@@ -1095,6 +1123,16 @@ def test_wide_dropped_same_shot_candidate_keeps_following_hard_cut() -> None:
 
 def test_wide_dropped_same_shot_then_continued_motion_produces_no_cuts() -> None:
     frames = _wide_frames(_dropped_same_shot_then_continued_motion_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_flash_then_dark_moved_same_shot_return_produces_no_cuts() -> None:
+    assert scene_cut_frames(_flash_then_dark_moved_same_shot_return_frames(), fps=FPS) == []
+
+
+def test_wide_flash_then_dark_moved_same_shot_return_produces_no_cuts() -> None:
+    frames = _wide_frames(_flash_then_dark_moved_same_shot_return_frames())
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == []
 

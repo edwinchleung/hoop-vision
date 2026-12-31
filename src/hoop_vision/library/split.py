@@ -34,6 +34,7 @@ _FLASH_RESIDUAL_MAX = 50.0
 _MIN_VIEW_CHANGE_DIFF = 36.0
 _SAME_SHOT_CONTINUATION_MAX = 26.0
 _SAME_CAMERA_NCC_MIN = 0.85
+_ALIGNED_SAME_SHOT_MAX = 16.0
 _SPIKE_RECOVERY_MARGIN = 11.0
 _STABLE_SCENE_MAD_DELTA = 1.0
 _CONTINUATION_MAX_DIFF = 4.0
@@ -339,6 +340,8 @@ def _settle_pending_cut(
             return None, pending_scene, False
         if cut_frame is not None and _same_camera_continuation(cut_frame, pre_cut):
             return None, pending_scene, False
+        if cut_frame is not None and _aligned_same_shot_return(cut_frame, pre_cut):
+            return None, pending_scene, False
         if pre_spike is not None and cut_frame is not None:
             if not _highlight_view_changed(cut_frame, pre_cut):
                 return None, pending_scene, False
@@ -366,6 +369,8 @@ def _settle_pending_cut(
                 ):
                     return None, pending_scene, False
                 if not _highlight_view_changed(cut_frame, pending_scene.pre_cut):
+                    return None, pending_scene, False
+                if _aligned_same_shot_return(cut_frame, pending_scene.pre_cut):
                     return None, pending_scene, False
                 pre_spike = _frame_before_recent_spike(
                     pending_cut, pending_scene.pre_cut, recent_frames
@@ -596,7 +601,9 @@ def _highlight_view_changed(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
     dx, dy, residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
     if max(abs(dx), abs(dy)) >= 4 and residual <= _STATIC_SCENE_MAX_DIFF:
         return True
-    return raw > _SAME_SHOT_CONTINUATION_MAX and not _same_camera_continuation(frame, pre_cut)
+    if raw > _SAME_SHOT_CONTINUATION_MAX and not _same_camera_continuation(frame, pre_cut):
+        return not _aligned_same_shot_return(frame, pre_cut)
+    return False
 
 
 def _frame_ncc(left: np.ndarray, right: np.ndarray) -> float:
@@ -616,6 +623,14 @@ def _same_camera_continuation(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
     if max(abs(dx), abs(dy)) >= 4:
         return False
     return _frame_ncc(frame, pre_cut) >= _SAME_CAMERA_NCC_MIN
+
+
+def _aligned_same_shot_return(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
+    """True when a small-shift alignment residual shows the same shot, not a new view."""
+    dx, dy, residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
+    if max(abs(dx), abs(dy)) >= 4:
+        return False
+    return residual <= _ALIGNED_SAME_SHOT_MAX
 
 
 def _shift_check_frame(frame: np.ndarray) -> np.ndarray:
