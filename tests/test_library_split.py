@@ -8,8 +8,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from scenedetect import AdaptiveDetector, FrameTimecode
 
 from hoop_vision.ingest.phone import PersonBox
+from hoop_vision.library.cut_filter import set_detector_last_cut
 from hoop_vision.library.propose import propose_shot_ranges, scan_scene_ranges
 from hoop_vision.library.split import (
     MAX_SOURCE_SECONDS,
@@ -1163,6 +1165,36 @@ def test_wide_flash_then_high_mad_same_shot_return_produces_no_cuts(flash_len: i
     frames = _wide_frames(_flash_then_high_mad_same_shot_return_frames(flash_len))
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_dropped_flash_rewinds_last_cut_and_keeps_similar_court_highlight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rewind restores AdaptiveDetector last-cut after a dropped flash."""
+    detector = AdaptiveDetector()
+    detector._last_cut = FrameTimecode(40, fps=FPS)
+    set_detector_last_cut(detector, 0, FPS)
+    assert detector._last_cut is not None
+    assert detector._last_cut.frame_num == 0
+
+    class MissingLastCut:
+        pass
+
+    with pytest.raises(AttributeError, match="last-cut"):
+        set_detector_last_cut(MissingLastCut(), 0, FPS)  # type: ignore[arg-type]
+
+    restored: list[int] = []
+    original = set_detector_last_cut
+
+    def spy(detector: AdaptiveDetector, frame_index: int, fps: float) -> None:
+        original(detector, frame_index, fps)
+        assert detector._last_cut is not None
+        restored.append(int(detector._last_cut.frame_num))
+
+    monkeypatch.setattr("hoop_vision.library.cut_filter.set_detector_last_cut", spy)
+    frames = _flash_then_similar_court_mad_near_thirty_no_pan_frames(1)
+    assert scene_cut_frames(frames, fps=FPS) == [41]
+    assert restored, "dropped flash must rewind AdaptiveDetector last-cut state"
 
 
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
