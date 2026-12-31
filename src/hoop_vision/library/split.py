@@ -33,6 +33,7 @@ _FLASH_BRIGHTNESS_GAP = 22.0
 _FLASH_RESIDUAL_MAX = 50.0
 _MIN_VIEW_CHANGE_DIFF = 36.0
 _SAME_SHOT_CONTINUATION_MAX = 26.0
+_SAME_CAMERA_NCC_MIN = 0.85
 _SPIKE_RECOVERY_MARGIN = 11.0
 _STABLE_SCENE_MAD_DELTA = 1.0
 _CONTINUATION_MAX_DIFF = 4.0
@@ -297,6 +298,8 @@ def _settle_pending_cut(
             and not _highlight_view_changed(cut_frame, pre_cut)
         ):
             return None, pending_scene
+        if cut_frame is not None and _same_camera_continuation(cut_frame, pre_cut):
+            return None, pending_scene
         if pre_spike is not None and cut_frame is not None:
             if not _highlight_view_changed(cut_frame, pre_cut):
                 return None, pending_scene
@@ -317,6 +320,12 @@ def _settle_pending_cut(
         if _reuse_held_scene_for_candidate(pending_cut, held_scene, held_drop_cut, lookahead):
             pending_scene = held_scene
             if cut_frame is not None and pending_scene is not None:
+                immediate_pre = recent_frames.get(pending_cut - 1)
+                if _same_camera_continuation(cut_frame, pending_scene.pre_cut) or (
+                    immediate_pre is not None
+                    and _same_camera_continuation(cut_frame, immediate_pre)
+                ):
+                    return None, pending_scene
                 if not _highlight_view_changed(cut_frame, pending_scene.pre_cut):
                     return None, pending_scene
                 pre_spike = _frame_before_recent_spike(
@@ -548,6 +557,25 @@ def _highlight_view_changed(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
         return True
     dx, dy, residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
     return max(abs(dx), abs(dy)) >= 4 and residual <= _STATIC_SCENE_MAX_DIFF
+
+
+def _frame_ncc(left: np.ndarray, right: np.ndarray) -> float:
+    """Return grayscale normalized cross-correlation of two analysis frames."""
+    left_gray = _gray_frame(left).astype(np.float32)
+    right_gray = _gray_frame(right).astype(np.float32)
+    left_gray = (left_gray - left_gray.mean()) / (left_gray.std() + 1e-6)
+    right_gray = (right_gray - right_gray.mean()) / (right_gray.std() + 1e-6)
+    return float(np.mean(left_gray * right_gray))
+
+
+def _same_camera_continuation(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
+    """True when a high-MAD candidate is still the same camera, not a new view."""
+    if _brightness_driven_flash(frame, pre_cut):
+        return False
+    dx, dy, _residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
+    if max(abs(dx), abs(dy)) >= 4:
+        return False
+    return _frame_ncc(frame, pre_cut) >= _SAME_CAMERA_NCC_MIN
 
 
 def _shift_check_frame(frame: np.ndarray) -> np.ndarray:
@@ -992,6 +1020,8 @@ def _dropped_cut_is_flash(
     cut_frame = recent_frames.get(held_drop_cut)
     if cut_frame is None:
         return False
+    if _same_camera_continuation(cut_frame, held_scene.pre_cut):
+        return False
     later = None
     for index in sorted(recent_frames):
         if index <= held_drop_cut:
@@ -1086,6 +1116,8 @@ def _new_highlight_after_flash(
 ) -> bool:
     """True when a post-flash frame starts a new highlight rather than the same play."""
     if _same_play_residual(frame, pending_scene.pre_cut):
+        return False
+    if _same_camera_continuation(frame, pending_scene.pre_cut):
         return False
     spike_frame = recent_frames.get(spike_cut)
     if previous is not None and spike_frame is not None:

@@ -949,6 +949,134 @@ def test_wide_same_camera_overlay_flash_produces_no_cuts() -> None:
     assert scene_cut_frames(frames, fps=FPS) == []
 
 
+def _textured_court_frame() -> np.ndarray:
+    """Broadcast-like court with grain so same-camera motion can raise MAD."""
+    base = _court_view(0, 12, 24)
+    grain = np.random.default_rng(11).integers(-20, 21, size=base.shape, dtype=np.int16)
+    return np.clip(base.astype(np.int16) + grain, 0, 255).astype(np.uint8)
+
+
+def _player_motion_court(frame: np.ndarray) -> np.ndarray:
+    """Same camera with players shifted a few pixels."""
+    moved = frame.copy()
+    moved[18:30, 10:16] = frame[18:30, 8:14]
+    moved[20:32, 26:34] = frame[20:32, 28:36]
+    moved[40:52, 14:22] = frame[40:52, 16:24]
+    return moved
+
+
+def _contrast_stretch(frame: np.ndarray, gain: float) -> np.ndarray:
+    return np.clip((frame.astype(np.float32) - 128.0) * gain + 128.0, 0, 255).astype(np.uint8)
+
+
+def _same_shot_player_motion_mad_above_twenty_six_frames() -> list[np.ndarray]:
+    """Same-camera player motion whose consecutive MAD sits above 26."""
+    base = _textured_court_frame()
+    changed = _contrast_stretch(_player_motion_court(base), 1.6)
+    mad = float(np.mean(np.abs(changed.astype(np.int16) - base.astype(np.int16))))
+    assert mad > 26.0
+    return [base.copy() for _ in range(40)] + [changed.copy() for _ in range(40)]
+
+
+def _same_shot_player_motion_mad_above_thirty_six_frames() -> list[np.ndarray]:
+    """Same-camera player motion whose consecutive MAD sits above 36."""
+    base = _textured_court_frame()
+    changed = _contrast_stretch(_player_motion_court(base), 1.9)
+    mad = float(np.mean(np.abs(changed.astype(np.int16) - base.astype(np.int16))))
+    assert mad > 36.0
+    return [base.copy() for _ in range(40)] + [changed.copy() for _ in range(40)]
+
+
+def _similar_court_mad_near_thirty_no_pan_frames() -> list[np.ndarray]:
+    """Similar-court hard cut whose analysis MAD stays near 30 with no pan cue."""
+    base = _court_view(0, 12, 24)
+    other = base.copy()
+    other[:, :] = (36, 88, 150)
+    other[:14, :] = (18, 28, 70)
+    other[20:48, 40:42] = (220, 220, 220)
+    other[42:44, :] = (200, 40, 40)
+    other[24:36, 8:16] = (30, 60, 210)
+    other[8:22, 48:60] = (20, 180, 40)
+    other[28:46, 20:40] = (25, 25, 25)
+    mad = float(np.mean(np.abs(other.astype(np.int16) - base.astype(np.int16))))
+    assert 28.0 <= mad <= 34.0
+    return [base.copy() for _ in range(40)] + [other.copy() for _ in range(40)]
+
+
+def _dropped_same_shot_then_hard_cut_frames() -> list[np.ndarray]:
+    """Dropped same-shot candidate, then a real hard cut a few frames later."""
+    base = _textured_court_frame()
+    same_shot = _contrast_stretch(_player_motion_court(base), 1.6)
+    highlight = np.clip(255 - base, 0, 255).astype(np.uint8)
+    return (
+        [base.copy() for _ in range(40)]
+        + [same_shot.copy() for _ in range(3)]
+        + [highlight.copy() for _ in range(40)]
+    )
+
+
+def _dropped_same_shot_then_continued_motion_frames() -> list[np.ndarray]:
+    """Dropped same-shot candidate, then continued same-camera motion a few frames later."""
+    base = _textured_court_frame()
+    first = _contrast_stretch(_player_motion_court(base), 1.6)
+    later = _contrast_stretch(_player_motion_court(base), 1.9)
+    return (
+        [base.copy() for _ in range(40)]
+        + [first.copy() for _ in range(3)]
+        + [later.copy() for _ in range(40)]
+    )
+
+
+def test_same_shot_player_motion_mad_above_twenty_six_produces_no_cuts() -> None:
+    assert scene_cut_frames(_same_shot_player_motion_mad_above_twenty_six_frames(), fps=FPS) == []
+
+
+def test_same_shot_player_motion_mad_above_thirty_six_produces_no_cuts() -> None:
+    assert scene_cut_frames(_same_shot_player_motion_mad_above_thirty_six_frames(), fps=FPS) == []
+
+
+def test_similar_court_mad_near_thirty_no_pan_keeps_real_cut() -> None:
+    assert scene_cut_frames(_similar_court_mad_near_thirty_no_pan_frames(), fps=FPS) == [40]
+
+
+def test_dropped_same_shot_candidate_keeps_following_hard_cut() -> None:
+    assert scene_cut_frames(_dropped_same_shot_then_hard_cut_frames(), fps=FPS) == [43]
+
+
+def test_dropped_same_shot_then_continued_motion_produces_no_cuts() -> None:
+    assert scene_cut_frames(_dropped_same_shot_then_continued_motion_frames(), fps=FPS) == []
+
+
+def test_wide_same_shot_player_motion_mad_above_twenty_six_produces_no_cuts() -> None:
+    frames = _wide_frames(_same_shot_player_motion_mad_above_twenty_six_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_same_shot_player_motion_mad_above_thirty_six_produces_no_cuts() -> None:
+    frames = _wide_frames(_same_shot_player_motion_mad_above_thirty_six_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+def test_wide_similar_court_mad_near_thirty_no_pan_keeps_real_cut() -> None:
+    frames = _wide_frames(_similar_court_mad_near_thirty_no_pan_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [40]
+
+
+def test_wide_dropped_same_shot_candidate_keeps_following_hard_cut() -> None:
+    frames = _wide_frames(_dropped_same_shot_then_hard_cut_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == [43]
+
+
+def test_wide_dropped_same_shot_then_continued_motion_produces_no_cuts() -> None:
+    frames = _wide_frames(_dropped_same_shot_then_continued_motion_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
 def test_two_cuts_closer_than_min_scene_len_collapse_to_one_scene() -> None:
     short = 10
     frames = _solid_frames(short, 0) + _solid_frames(short, 255) + _solid_frames(short, 0)
