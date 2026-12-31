@@ -597,7 +597,7 @@ def _highlight_view_changed(frame: np.ndarray, pre_cut: np.ndarray) -> bool:
     if raw <= _MIN_HIGHLIGHT_DIFF:
         return False
     if raw > _MIN_VIEW_CHANGE_DIFF:
-        return True
+        return not _aligned_same_shot_return(frame, pre_cut)
     dx, dy, residual = _best_shift(_shift_check_frame(pre_cut), _shift_check_frame(frame))
     if max(abs(dx), abs(dy)) >= 4 and residual <= _STATIC_SCENE_MAX_DIFF:
         return True

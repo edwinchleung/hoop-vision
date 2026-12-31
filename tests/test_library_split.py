@@ -1038,6 +1038,22 @@ def _flash_then_dark_moved_same_shot_return_frames() -> list[np.ndarray]:
     return [base.copy() for _ in range(40)] + [flash] + [returned.copy() for _ in range(40)]
 
 
+def _flash_then_high_mad_same_shot_return_frames(flash_len: int) -> list[np.ndarray]:
+    """Flash of flash_len frames, then a darker moved same-shot return with MAD above 36."""
+    base = _textured_court_frame()
+    returned = _contrast_stretch(_shift_court_frame(base, 2, -2), 0.45)
+    mad = float(np.mean(np.abs(returned.astype(np.int16) - base.astype(np.int16))))
+    ncc = _gray_ncc(base, returned)
+    assert mad > 36.0
+    assert ncc < 0.75
+    flash = np.full((64, 64, 3), 255, dtype=np.uint8)
+    return (
+        [base.copy() for _ in range(40)]
+        + [flash.copy() for _ in range(flash_len)]
+        + [returned.copy() for _ in range(40)]
+    )
+
+
 def _dropped_same_shot_then_hard_cut_frames() -> list[np.ndarray]:
     """Dropped same-shot candidate, then a real hard cut a few frames later."""
     base = _textured_court_frame()
@@ -1133,6 +1149,18 @@ def test_flash_then_dark_moved_same_shot_return_produces_no_cuts() -> None:
 
 def test_wide_flash_then_dark_moved_same_shot_return_produces_no_cuts() -> None:
     frames = _wide_frames(_flash_then_dark_moved_same_shot_return_frames())
+    assert frames[0].shape[1] > 256
+    assert scene_cut_frames(frames, fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2, 8])
+def test_flash_then_high_mad_same_shot_return_produces_no_cuts(flash_len: int) -> None:
+    assert scene_cut_frames(_flash_then_high_mad_same_shot_return_frames(flash_len), fps=FPS) == []
+
+
+@pytest.mark.parametrize("flash_len", [1, 2, 8])
+def test_wide_flash_then_high_mad_same_shot_return_produces_no_cuts(flash_len: int) -> None:
+    frames = _wide_frames(_flash_then_high_mad_same_shot_return_frames(flash_len))
     assert frames[0].shape[1] > 256
     assert scene_cut_frames(frames, fps=FPS) == []
 
